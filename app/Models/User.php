@@ -4,20 +4,25 @@ namespace App\Models;
 
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
-use Illuminate\Database\Eloquent\Attributes\Fillable;
-use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
 use Laravel\Fortify\Contracts\PasskeyUser;
 use Laravel\Fortify\PasskeyAuthenticatable;
 use Laravel\Fortify\TwoFactorAuthenticatable;
+use Spatie\Permission\Traits\HasRoles;
 
 /**
  * @property int $id
  * @property string $name
  * @property string $email
+ * @property string $role
+ * @property string|null $phone
+ * @property string|null $avatar_url
+ * @property string $status
  * @property Carbon|null $email_verified_at
  * @property string $password
  * @property string|null $two_factor_secret
@@ -27,12 +32,28 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['name', 'email', 'password'])]
-#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, Notifiable, PasskeyAuthenticatable, TwoFactorAuthenticatable;
+    use HasFactory, Notifiable, PasskeyAuthenticatable, TwoFactorAuthenticatable, HasRoles;
+
+    protected $fillable = [
+        'name',
+        'email',
+        'password',
+        'role',
+        'phone',
+        'avatar_url',
+        'status',
+        'email_verified_at',
+    ];
+
+    protected $hidden = [
+        'password',
+        'two_factor_secret',
+        'two_factor_recovery_codes',
+        'remember_token',
+    ];
 
     /**
      * The accessors to append to the model's array form.
@@ -46,6 +67,11 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
      */
     public function getRoleAttribute(): string
     {
+        $rawRole = $this->attributes['role'] ?? null;
+        if (!empty($rawRole)) {
+            return $rawRole;
+        }
+
         if (str_contains($this->email, 'superadmin') || str_contains($this->email, 'admin@fitforge')) {
             return 'super_admin';
         }
@@ -60,6 +86,44 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         }
 
         return 'owner';
+    }
+
+    /**
+     * Relationships
+     */
+    public function ownedGyms(): HasMany
+    {
+        return $this->hasMany(Gym::class, 'owner_id');
+    }
+
+    public function memberProfile(): HasOne
+    {
+        return $this->hasOne(MemberProfile::class, 'user_id');
+    }
+
+    public function employeeProfile(): HasOne
+    {
+        return $this->hasOne(EmployeeProfile::class, 'user_id');
+    }
+
+    public function bookings(): HasMany
+    {
+        return $this->hasMany(Booking::class, 'user_id');
+    }
+
+    public function attendances(): HasMany
+    {
+        return $this->hasMany(Attendance::class, 'user_id');
+    }
+
+    public function measurements(): HasMany
+    {
+        return $this->hasMany(Measurement::class, 'user_id');
+    }
+
+    public function workouts(): HasMany
+    {
+        return $this->hasMany(Workout::class, 'user_id');
     }
 
     /**

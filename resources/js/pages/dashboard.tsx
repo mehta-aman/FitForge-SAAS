@@ -97,7 +97,7 @@ interface RefundRequest {
 }
 
 export default function Dashboard() {
-    const { auth } = usePage().props as any;
+    const { auth, liveDatabase } = usePage().props as any;
     const initialRole = (auth?.user?.role || 'owner') as 'owner' | 'manager' | 'trainer' | 'member' | 'super_admin';
     const [activeRole, setActiveRole] = useState<'owner' | 'manager' | 'trainer' | 'member' | 'super_admin'>(initialRole);
 
@@ -146,7 +146,7 @@ export default function Dashboard() {
     }, []);
 
     // Sample Data (Faithful to Codebase A gymdb and Codebase B fitforlife)
-    const membersData: MemberRecord[] = [
+    const fallbackMembers: MemberRecord[] = [
         {
             id: 1,
             code: 'FF-84920',
@@ -224,7 +224,9 @@ export default function Dashboard() {
         },
     ];
 
-    const attendanceStream: AttendanceLog[] = [
+    const membersData: MemberRecord[] = liveDatabase?.members?.length ? liveDatabase.members : fallbackMembers;
+
+    const fallbackAttendanceStream: AttendanceLog[] = [
         { id: 1, memberCode: 'FF-84920', name: 'Atul Sharma', time: '10:42 AM', method: 'qr_scan', passStatus: 'active' },
         { id: 2, memberCode: 'FF-84924', name: 'Priya Patel', time: '10:35 AM', method: 'qr_scan', passStatus: 'active' },
         { id: 3, memberCode: 'FF-84922', name: 'Rohan Malhotra', time: '10:18 AM', method: 'kiosk', passStatus: 'scheduled' },
@@ -232,14 +234,18 @@ export default function Dashboard() {
         { id: 5, memberCode: 'FF-84921', name: 'Pooja Verma', time: '08:30 AM', method: 'qr_scan', passStatus: 'frozen' },
     ];
 
-    const paymentLedger: PaymentTransaction[] = [
+    const attendanceStream: AttendanceLog[] = liveDatabase?.attendanceLogs?.length ? liveDatabase.attendanceLogs : fallbackAttendanceStream;
+
+    const fallbackPaymentLedger: PaymentTransaction[] = [
         { id: 101, receiptNo: 'RCP-2026-089', memberName: 'Atul Sharma', memberCode: 'FF-84920', plan: 'Elite Annual Pass', amount: '₹14,000', method: 'UPI', date: '2026-11-10', status: 'paid' },
         { id: 102, receiptNo: 'RCP-2026-088', memberName: 'Priya Patel', memberCode: 'FF-84924', plan: 'Elite Annual Pass', amount: '₹7,000', method: 'Card', date: '2026-11-09', status: 'partial' },
         { id: 103, receiptNo: 'RCP-2026-087', memberName: 'Rohan Malhotra', memberCode: 'FF-84922', plan: 'Basic Monthly', amount: '₹2,500', method: 'Cash', date: '2026-11-08', status: 'paid' },
         { id: 104, receiptNo: 'RCP-2026-086', memberName: 'Karan Singh', memberCode: 'FF-84918', plan: 'VIP 6-Month Pass', amount: '₹8,500', method: 'UPI', date: '2026-11-06', status: 'paid' },
     ];
 
-    const refundQueue: RefundRequest[] = [
+    const paymentLedger: PaymentTransaction[] = liveDatabase?.payments?.length ? liveDatabase.payments : fallbackPaymentLedger;
+
+    const fallbackRefundQueue: RefundRequest[] = [
         {
             id: 201,
             memberName: 'Deepak Joshi',
@@ -263,6 +269,8 @@ export default function Dashboard() {
             status: 'approved',
         },
     ];
+
+    const refundQueue: RefundRequest[] = liveDatabase?.refundRequests?.length ? liveDatabase.refundRequests : fallbackRefundQueue;
 
     const exerciseCatalog = [
         { id: 1, name: 'Barbell Incline Bench Press', muscle: 'Chest', equipment: 'Barbell', difficulty: 'Intermediate' },
