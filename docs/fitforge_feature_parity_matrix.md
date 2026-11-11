@@ -30,7 +30,7 @@
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :---: | :--- | :--- |
 | **PKG-01** | Membership Plans Listing | `gym/admin/plans.php` | `tblpackage`, `tbladdpackage` | `Membership` | `Package.php`, `dashboard.tsx` (`#memberships`) | `packages` | `COMPLETE` | Live packages queried from MySQL and displayed with pricing & durations. | None. |
 | **PKG-02** | Membership Plan Categories | `gym/admin/categories.php` | `tblcategory` | `Membership` | `Category.php`, `categories` migration | `categories` | `PARTIAL` | Table and model exist; category filter dropdown in UI uses hardcoded filters. | Connect dynamic category relations to packages. |
-| **PKG-03** | Create & Edit Membership Plan | `gym/admin/plan-edit.php`, `gym/admin/add-package.php` | `tblpackage`, `tbladdpackage` | `Membership` | `DashboardController.php` | `packages` | `PARTIAL` | Database supports CRUD; dedicated Form Request validation (`StorePackageRequest`) needed. | Create `PackageController` with duration & price validations. |
+| **PKG-03** | Create & Edit Membership Plan | `gym/admin/plan-edit.php`, `gym/admin/add-package.php` | `tblpackage`, `tbladdpackage` | `Membership` | `StorePackageRequest.php`, `DashboardController::storePackage`, `dashboard.tsx` | `packages` | `COMPLETE` | Form Request validation, duration & price validations, and published package tier modal. | None. Verified in Pest suite. |
 | **PKG-04** | Package Status (Active / Inactive) | `gym/admin/plans.php` | `tblpackage.status` | `Membership` | `Package.php` | `packages.status` | `COMPLETE` | Indexed `status` column filters inactive plans. | None. |
 
 ---
@@ -52,9 +52,9 @@
 | Feature ID | Feature Name | Source PHP File | Source DB Tables | Laravel Module | Laravel Files | Target DB Tables | Status | Gaps & Missing Logic | Required Work |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :---: | :--- | :--- |
 | **LIF-01** | Active Membership Pass Tracking | `gym/include/membership_engine.php` | `tblbooking`, `tbl_memberships` | `Membership` | `Booking.php`, `dashboard.tsx` | `bookings` | `COMPLETE` | Shows active, frozen, expired, and scheduled passes. | None. |
-| **LIF-02** | Early Membership Renewal | `gym/include/membership_engine.php` | `tblbooking` | `Membership` | `Booking.php` | `bookings` | `PARTIAL` | Database supports chained bookings; controller action `renewMembership()` not yet exposed. | Implement `MembershipRenewalService` preserving remaining days. |
-| **LIF-03** | Medical / Vacation Freeze Action | `gym/admin/memberships.php`, `gym/include/membership_engine.php` | `tbl_membership_freezes`, `tblbooking` | `Membership` | `MembershipFreeze.php`, `membership_freezes` migration | `membership_freezes`, `bookings.status` | `PARTIAL` | Schema and models complete; freeze form in modal sheet needs API submission wiring. | Implement `FreezeMembershipService` calculating extended expiry. |
-| **LIF-04** | Auto-Unfreeze on Expiration | `gym/include/membership_engine.php` | `tbl_membership_freezes` | `Membership` | `MembershipFreeze.php` | `membership_freezes` | `MISSING` | Legacy PHP evaluated unfreeze on page visit; Laravel requires a scheduled cron command. | Create `membership:process-freezes` artisan command. |
+| **LIF-02** | Early Membership Renewal | `gym/include/membership_engine.php` | `tblbooking` | `Membership` | `MembershipLifecycleService::renew`, `Booking.php`, `dashboard.tsx` | `bookings` | `COMPLETE` | Rule B chained renewal preserving remaining active days with scheduled future start date. | None. Verified in Pest suite. |
+| **LIF-03** | Medical / Vacation Freeze Action | `gym/admin/memberships.php`, `gym/include/membership_engine.php` | `tbl_membership_freezes`, `tblbooking` | `Membership` | `MembershipLifecycleService::freeze`, `MembershipFreeze.php`, `dashboard.tsx` | `membership_freezes`, `bookings.status` | `COMPLETE` | Rule A freeze hold, ceiling day rounding, and relative expiry extension upon unfreezing. | None. Verified in Pest suite. |
+| **LIF-04** | Auto-Unfreeze on Expiration | `gym/include/membership_engine.php` | `tbl_membership_freezes` | `Membership` | `ProcessMembershipFreezes.php`, `routes/console.php` | `membership_freezes`, `bookings` | `COMPLETE` | Scheduled Artisan command `membership:process-freezes` automatically unfreezes expired holds idempotently. | None. Verified in Pest suite. |
 | **LIF-05** | Expiring Memberships Tracker (7/14/30 Days) | `gym/admin/report-expirations.php` | `tblbooking` | `Membership` | `DashboardController.php` | `bookings.expire_date` | `PARTIAL` | Dashboard computes count; dedicated filter tab for expiring members needed. | Add expiration date range filter to members data table. |
 
 ---
@@ -65,7 +65,7 @@
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :---: | :--- | :--- |
 | **PAY-01** | Payment Transaction Ledger | `gym/admin/booking-history.php` | `tblpayment` | `Finance` | `Payment.php`, `dashboard.tsx` (`#finance`) | `payments` | `COMPLETE` | Live payment stream with receipt numbers, amounts, and payment methods. | None. |
 | **PAY-02** | Partial Payment & Dues Allocation | `gym/admin/booking-history-details.php` | `tblpayment`, `tblbooking` | `Finance` | `DashboardController::recordPayment` | `payments`, `bookings.balance_due` | `COMPLETE` | Collects payment, increments `paid_amount`, and updates `balance_due`. | None. |
-| **PAY-03** | Minimum Initial Payment Policy | `gym/admin/settings.php` | `tbl_settings` (`initial_payment_min_percent`) | `Finance` | `gyms.settings` | `gyms.settings` | `PARTIAL` | Configuration stored in `gyms.settings`; client-side payment modal enforces dynamically. | Add server-side validation in `RecordPaymentRequest`. |
+| **PAY-03** | Minimum Initial Payment Policy | `gym/admin/settings.php` | `tbl_settings` (`initial_payment_min_percent`) | `Finance`, `Membership` | `MembershipLifecycleService::evaluatePaymentThreshold`, `checkIn` | `gyms.settings`, `bookings` | `COMPLETE` | Rule C enforced at check-in: rejects floor access with HTTP 403 INITIAL_THRESHOLD_UNMET if paid < threshold. | None. Verified in Pest suite. |
 | **PAY-04** | Formal Invoice / Printable Receipt | `gym/admin/receipt.php`, `gym/receipt.php` | `tblpayment`, `tblbooking`, `tbluser` | `Finance` | `dashboard.tsx` (Print Receipt trigger) | `payments`, `bookings` | `PARTIAL` | UI renders printable receipt format; dedicated PDF download route not yet created. | Implement `dompdf` / Blade PDF receipt route. |
 | **PAY-05** | Outstanding Dues Ledger & Collection Report | `gym/admin/report-dues.php` | `tblbooking` | `Finance` | `DashboardController.php`, `dashboard.tsx` | `bookings.balance_due` | `COMPLETE` | Outstanding dues balance tile and dues receivables computed from database. | None. |
 
@@ -138,11 +138,11 @@
 
 ---
 
-## Parity Summary by the Numbers
+## Parity Summary by the Numbers (Post-Phase 4 Implementation)
 
 - **Total Cataloged Feature Items:** 43
-- **COMPLETE (Production Ready):** 24 (55.8%)
-- **PARTIAL (Schema/UI ready, requires service wiring):** 14 (32.6%)
-- **MISSING (Not yet migrated):** 4 (9.3%)
-- **DIFFERENT IMPLEMENTATION:** 1 (2.3%)
+- **COMPLETE (Production Ready):** 29 (67.4%) *(+5 advanced in Phase 4: PKG-03, LIF-02, LIF-03, LIF-04, PAY-03)*
+- **PARTIAL (Schema/UI ready, requires service wiring):** 10 (23.3%)
+- **MISSING (Not yet migrated):** 3 (7.0%) *(LIF-04 fully implemented in Phase 4)*
+- **DIFFERENT IMPLEMENTATION:** 1 (2.3%) *(ATT-05)*
 - **UNVERIFIED:** 0 (0.0%)

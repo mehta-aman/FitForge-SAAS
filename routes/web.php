@@ -28,7 +28,7 @@ Route::get('quick-login/{role}', function (string $role) {
     return redirect()->route('dashboard');
 })->name('quick-login');
 
-// Kiosk Fast Check-In API
+// Kiosk Fast Check-In API (with Rule C initial payment enforcement)
 Route::post('api/check-in', [DashboardController::class, 'checkIn'])->name('api.checkin');
 
 Route::middleware(['auth'])->group(function () {
@@ -36,6 +36,12 @@ Route::middleware(['auth'])->group(function () {
     Route::post('api/members', [DashboardController::class, 'storeMember'])->name('api.members.store');
     Route::post('api/payments', [DashboardController::class, 'recordPayment'])->name('api.payments.store');
     Route::post('api/refunds/action', [DashboardController::class, 'handleRefund'])->name('api.refunds.action');
+
+    // Phase 4: Membership Lifecycle Endpoints (Renew, Freeze, Unfreeze, Packages)
+    Route::post('api/memberships/renew', [DashboardController::class, 'renewMembership'])->name('api.memberships.renew');
+    Route::post('api/memberships/freeze', [DashboardController::class, 'freezeMembership'])->name('api.memberships.freeze');
+    Route::post('api/memberships/unfreeze', [DashboardController::class, 'unfreezeMembership'])->name('api.memberships.unfreeze');
+    Route::post('api/packages', [DashboardController::class, 'storePackage'])->name('api.packages.store');
 });
 
 require __DIR__.'/settings.php';

@@ -45,7 +45,7 @@ return new class extends Migration
             $table->foreignId('user_id')->constrained('users')->onDelete('cascade');
             $table->foreignId('package_id')->constrained('packages')->onDelete('restrict');
             $table->string('booking_number', 50)->unique();
-            $table->enum('status', ['active', 'pending', 'frozen', 'cancelled', 'expired'])->default('pending');
+            $table->enum('status', ['active', 'pending', 'scheduled', 'frozen', 'cancelled', 'expired'])->default('pending');
             $table->date('start_date');
             $table->date('expire_date');
             $table->decimal('total_amount', 10, 2);

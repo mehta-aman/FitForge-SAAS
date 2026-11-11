@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -23,6 +24,15 @@ class Booking extends Model
         'paid_amount',
         'balance_due',
         'payment_status',
+        'notes',
+    ];
+
+    protected $casts = [
+        'start_date' => 'date',
+        'expire_date' => 'date',
+        'total_amount' => 'decimal:2',
+        'paid_amount' => 'decimal:2',
+        'balance_due' => 'decimal:2',
     ];
 
     public function gym(): BelongsTo
@@ -53,5 +63,20 @@ class Booking extends Model
     public function refundRequests(): HasMany
     {
         return $this->hasMany(RefundRequest::class, 'booking_id');
+    }
+
+    public function scopeActive(Builder $query): Builder
+    {
+        return $query->where('status', 'active');
+    }
+
+    public function scopeScheduled(Builder $query): Builder
+    {
+        return $query->where('status', 'scheduled');
+    }
+
+    public function scopeFrozen(Builder $query): Builder
+    {
+        return $query->where('status', 'frozen');
     }
 }

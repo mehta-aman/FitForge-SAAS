@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { Head, usePage } from '@inertiajs/react';
+import { Head, usePage, router } from '@inertiajs/react';
 import { PortalLayout } from '@/layouts/portal-layout';
 import { GlassCard } from '@/components/ui/glass-card';
 import { KpiWidget } from '@/components/ui/kpi-widget';
@@ -52,7 +52,21 @@ interface MemberRecord {
     phone: string;
     plan: string;
     status: StatusType;
+    startDate?: string;
     expiryDate: string;
+    bookingId?: number;
+    bookingNumber?: string;
+    packageId?: number;
+    paidAmount?: number;
+    totalAmount?: number;
+    balanceDue?: number;
+    isFrozen?: boolean;
+    freezeInfo?: {
+        id: number;
+        startDate: string;
+        endDate: string;
+        reason?: string;
+    } | null;
     gender: string;
     height: string;
     weight: string;
@@ -110,6 +124,105 @@ export default function Dashboard() {
     const [qrPosterOpen, setQrPosterOpen] = useState(false);
     const [refundActionOpen, setRefundActionOpen] = useState<RefundRequest | null>(null);
     const [selectedMember, setSelectedMember] = useState<MemberRecord | null>(null);
+
+    // Phase 4: Membership Lifecycle Modals
+    const [renewMemberOpen, setRenewMemberOpen] = useState<MemberRecord | null>(null);
+    const [freezeMemberOpen, setFreezeMemberOpen] = useState<MemberRecord | null>(null);
+    const [createPackageOpen, setCreatePackageOpen] = useState(false);
+
+    // Phase 4: Form States
+    const [renewPackageId, setRenewPackageId] = useState<string>('');
+    const [renewPaidAmount, setRenewPaidAmount] = useState<string>('');
+    const [renewMethod, setRenewMethod] = useState<'Cash' | 'Card' | 'UPI' | 'Bank Transfer'>('Cash');
+    const [isSubmittingRenew, setIsSubmittingRenew] = useState(false);
+
+    const [freezeStartDate, setFreezeStartDate] = useState(new Date().toISOString().split('T')[0]);
+    const [freezeDays, setFreezeDays] = useState('14');
+    const [freezeReason, setFreezeReason] = useState('Medical Hold / Travel');
+    const [isSubmittingFreeze, setIsSubmittingFreeze] = useState(false);
+
+    const [pkgName, setPkgName] = useState('');
+    const [pkgType, setPkgType] = useState('standard');
+    const [pkgDuration, setPkgDuration] = useState('30');
+    const [pkgPrice, setPkgPrice] = useState('2500');
+    const [pkgDesc, setPkgDesc] = useState('');
+    const [isSubmittingPkg, setIsSubmittingPkg] = useState(false);
+
+    const [isUnfreezing, setIsUnfreezing] = useState(false);
+
+    const handleUnfreeze = (bookingId: number) => {
+        if (!confirm('Resume membership now? Expiry date will be extended relative to original expiry (Rule A).')) return;
+        setIsUnfreezing(true);
+        router.post('/api/memberships/unfreeze', {
+            booking_id: bookingId,
+            reason: 'Staff counter unfreeze action',
+        }, {
+            onSuccess: () => {
+                setIsUnfreezing(false);
+                setSelectedMember(null);
+            },
+            onError: () => setIsUnfreezing(false),
+        });
+    };
+
+    const handleRenewSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!renewMemberOpen || !renewPackageId) return;
+        setIsSubmittingRenew(true);
+        router.post('/api/memberships/renew', {
+            user_id: renewMemberOpen.id,
+            package_id: Number(renewPackageId),
+            paid_amount: renewPaidAmount !== '' ? Number(renewPaidAmount) : undefined,
+            payment_method: renewMethod,
+        }, {
+            onSuccess: () => {
+                setIsSubmittingRenew(false);
+                setRenewMemberOpen(null);
+                setSelectedMember(null);
+            },
+            onError: () => setIsSubmittingRenew(false),
+        });
+    };
+
+    const handleFreezeSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!freezeMemberOpen || !freezeMemberOpen.bookingId) return;
+        setIsSubmittingFreeze(true);
+        router.post('/api/memberships/freeze', {
+            booking_id: freezeMemberOpen.bookingId,
+            start_date: freezeStartDate,
+            freeze_days: Number(freezeDays),
+            reason: freezeReason,
+        }, {
+            onSuccess: () => {
+                setIsSubmittingFreeze(false);
+                setFreezeMemberOpen(null);
+                setSelectedMember(null);
+            },
+            onError: () => setIsSubmittingFreeze(false),
+        });
+    };
+
+    const handleCreatePackageSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!pkgName) return;
+        setIsSubmittingPkg(true);
+        router.post('/api/packages', {
+            package_name: pkgName,
+            package_type: pkgType,
+            duration_days: Number(pkgDuration),
+            price: Number(pkgPrice),
+            description: pkgDesc,
+        }, {
+            onSuccess: () => {
+                setIsSubmittingPkg(false);
+                setCreatePackageOpen(false);
+                setPkgName('');
+                setPkgDesc('');
+            },
+            onError: () => setIsSubmittingPkg(false),
+        });
+    };
 
     // Member workout state
     const [completedSets, setCompletedSets] = useState<Record<number, boolean>>({
@@ -1020,33 +1133,65 @@ export default function Dashboard() {
                 <div className="space-y-6 animate-in fade-in duration-300">
                     <div className="flex items-center justify-between">
                         <div>
-                            <h2 className="text-lg font-bold text-foreground">Tiered Membership Packages</h2>
-                            <p className="text-xs text-muted-foreground">Configured pricing tiers, duration options, and automated pass renewal rules.</p>
+                            <h2 className="text-lg font-bold text-foreground">Tiered Membership Packages & Lifecycle Engine</h2>
+                            <p className="text-xs text-muted-foreground">Configured pricing tiers, duration options, early chained renewals (Rule B), and medical freezes (Rule A).</p>
                         </div>
-                        <SquircleButton variant="gold" size="sm" icon={Plus}>
+                        <SquircleButton variant="gold" size="sm" icon={Plus} onClick={() => setCreatePackageOpen(true)}>
                             Create New Package
                         </SquircleButton>
                     </div>
 
+                    {/* Phase 4 Lifecycle State Counters */}
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                        <KpiWidget 
+                            title="Active Passes" 
+                            value={String(liveDatabase?.counts?.activeMemberships ?? 0)} 
+                            icon={CheckCircle2} 
+                            accent="gold" 
+                            description="Access granted & active" 
+                        />
+                        <KpiWidget 
+                            title="Scheduled Renewals" 
+                            value={String(liveDatabase?.counts?.scheduledMemberships ?? 0)} 
+                            icon={Clock} 
+                            accent="cyan" 
+                            description="Chained future start date (Rule B)" 
+                        />
+                        <KpiWidget 
+                            title="Frozen Holds" 
+                            value={String(liveDatabase?.counts?.frozenMemberships ?? 0)} 
+                            icon={RefreshCw} 
+                            accent="neutral" 
+                            description="Medical / vacation hold (Rule A)" 
+                        />
+                        <KpiWidget 
+                            title="Expired Passes" 
+                            value={String(liveDatabase?.counts?.expiredMemberships ?? 0)} 
+                            icon={XCircle} 
+                            accent="rose" 
+                            description="Pending renewal action" 
+                        />
+                    </div>
+
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                        {[
-                            { title: 'Basic Monthly Pass', price: '₹2,500', duration: '1 Month', category: 'Strength & Conditioning', badge: 'Popular' },
-                            { title: 'Premium Quarterly Pass', price: '₹6,500', duration: '3 Months', category: 'CrossFit & Cardio', badge: 'Save 15%' },
-                            { title: 'Elite Annual Pass', price: '₹18,000', duration: '12 Months', category: 'All Access VIP', badge: 'Best Value' },
-                        ].map((pkg, idx) => (
-                            <GlassCard key={idx} radius="lg" glow="gold" className="p-6 space-y-4">
+                        {(liveDatabase?.packages && liveDatabase.packages.length > 0 ? liveDatabase.packages : [
+                            { id: 1, package_name: 'Basic Monthly Pass', price: 2500, duration_days: 30, package_type: 'standard', description: 'Strength & Conditioning — Unlimited floor access.' },
+                            { id: 2, package_name: 'Premium Quarterly Pass', price: 6500, duration_days: 90, package_type: 'crossfit', description: 'CrossFit & Cardio — Unlimited floor and scanner access.' },
+                            { id: 3, package_name: 'Elite Annual Pass', price: 18000, duration_days: 365, package_type: 'vip', description: 'All Access VIP — Full amenity access + locker.' },
+                        ]).map((pkg: any) => (
+                            <GlassCard key={pkg.id} radius="lg" glow="gold" className="p-6 space-y-4">
                                 <div className="flex items-center justify-between">
                                     <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-500 border border-amber-500/20">
-                                        {pkg.badge}
+                                        {pkg.package_type || 'Standard'}
                                     </span>
-                                    <span className="text-xs text-muted-foreground">{pkg.duration}</span>
+                                    <span className="text-xs text-muted-foreground font-mono">{pkg.duration_days} Days</span>
                                 </div>
-                                <h3 className="text-xl font-extrabold text-foreground">{pkg.title}</h3>
-                                <div className="text-3xl font-black text-foreground font-mono">{pkg.price}</div>
-                                <p className="text-xs text-muted-foreground">{pkg.category} — Unlimited floor and scanner access.</p>
+                                <h3 className="text-xl font-extrabold text-foreground">{pkg.package_name}</h3>
+                                <div className="text-3xl font-black text-foreground font-mono">₹{Number(pkg.price).toLocaleString()}</div>
+                                <p className="text-xs text-muted-foreground">{pkg.description || 'Full floor and scanner access.'}</p>
                                 <div className="pt-2 flex items-center gap-2">
-                                    <SquircleButton variant="glass" size="sm" className="w-full">Edit Plan</SquircleButton>
-                                    <SquircleButton variant="outline" size="sm">Freeze Rules</SquircleButton>
+                                    <SquircleButton variant="glass" size="sm" className="w-full">Edit Tier</SquircleButton>
+                                    <SquircleButton variant="outline" size="sm">Rule Settings</SquircleButton>
                                 </div>
                             </GlassCard>
                         ))}
@@ -1557,7 +1702,7 @@ export default function Dashboard() {
                 </ModalSheet>
             )}
 
-            {/* MODAL 5: INSPECT MEMBER PROFILE */}
+            {/* MODAL 5: INSPECT MEMBER PROFILE & LIFECYCLE TELEMETRY */}
             {selectedMember && (
                 <ModalSheet
                     isOpen={!!selectedMember}
@@ -1570,9 +1715,79 @@ export default function Dashboard() {
                             <div>
                                 <span className="text-muted-foreground block text-[10px] uppercase font-bold">Current Pass</span>
                                 <span className="font-semibold text-foreground text-sm">{selectedMember.plan}</span>
+                                <span className="text-[11px] font-mono text-muted-foreground block">
+                                    Expires: {selectedMember.expiryDate}
+                                </span>
                             </div>
                             <StatusBadge status={selectedMember.status} />
                         </div>
+
+                        {/* Phase 4: Lifecycle Banner & State Alert */}
+                        {selectedMember.status === 'frozen' && (
+                            <div className="p-3.5 rounded-[12px] bg-cyan-500/10 border border-cyan-500/30 text-cyan-600 dark:text-cyan-400 space-y-2">
+                                <div className="flex items-center justify-between">
+                                    <span className="font-bold flex items-center gap-1.5">
+                                        <RefreshCw className="h-4 w-4" /> Medical / Vacation Hold Active
+                                    </span>
+                                    <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-cyan-500/20">Rule A</span>
+                                </div>
+                                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                                    Upon resumption, membership expiration date will be automatically extended by the exact duration of this hold.
+                                </p>
+                                {selectedMember.freezeInfo && (
+                                    <div className="text-[10px] font-mono p-2 rounded-[8px] bg-background/50 border border-border space-y-0.5">
+                                        <div>Hold Period: {selectedMember.freezeInfo.startDate} to {selectedMember.freezeInfo.endDate}</div>
+                                        <div>Reason: {selectedMember.freezeInfo.reason || 'Medical / Travel'}</div>
+                                    </div>
+                                )}
+                                <div className="pt-1">
+                                    <SquircleButton 
+                                        variant="gold" 
+                                        size="sm" 
+                                        className="w-full" 
+                                        icon={RefreshCw}
+                                        disabled={isUnfreezing}
+                                        onClick={() => selectedMember.bookingId && handleUnfreeze(selectedMember.bookingId)}
+                                    >
+                                        {isUnfreezing ? 'Resuming Pass...' : 'Resume / Unfreeze Membership (Rule A)'}
+                                    </SquircleButton>
+                                </div>
+                            </div>
+                        )}
+
+                        {selectedMember.status === 'scheduled' && (
+                            <div className="p-3.5 rounded-[12px] bg-sky-500/10 border border-sky-500/30 text-sky-600 dark:text-sky-400 space-y-1">
+                                <div className="font-bold flex items-center gap-1.5">
+                                    <Clock className="h-4 w-4" /> Chained Early Renewal Scheduled (Rule B)
+                                </div>
+                                <p className="text-[11px] text-muted-foreground">
+                                    This pass starts automatically on <strong className="text-foreground">{selectedMember.startDate}</strong> (one calendar day after the active pass expires). Zero paid days are lost.
+                                </p>
+                            </div>
+                        )}
+
+                        {selectedMember.status === 'expired' && (
+                            <div className="p-3.5 rounded-[12px] bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 space-y-2">
+                                <div className="font-bold flex items-center gap-1.5">
+                                    <XCircle className="h-4 w-4" /> Membership Expired
+                                </div>
+                                <p className="text-[11px] text-muted-foreground">
+                                    Pass expired on {selectedMember.expiryDate}. Floor kiosk access is currently denied.
+                                </p>
+                                <SquircleButton 
+                                    variant="gold" 
+                                    size="sm" 
+                                    className="w-full" 
+                                    icon={Sparkles}
+                                    onClick={() => {
+                                        setRenewMemberOpen(selectedMember);
+                                        setRenewPackageId(String(selectedMember.packageId || (liveDatabase?.packages?.[0]?.id || 1)));
+                                    }}
+                                >
+                                    Renew Membership Now
+                                </SquircleButton>
+                            </div>
+                        )}
 
                         <div className="grid grid-cols-2 gap-3">
                             <div className="p-3 rounded-[12px] bg-card border border-border">
@@ -1600,13 +1815,265 @@ export default function Dashboard() {
                             </div>
                         </div>
 
-                        <div className="pt-2 flex items-center gap-2">
-                            <SquircleButton variant="outline" size="sm" className="w-full">Apply Medical Freeze</SquircleButton>
-                            <SquircleButton variant="glass" size="sm" className="w-full">Payment History</SquircleButton>
-                        </div>
+                        {/* Lifecycle Action Buttons */}
+                        {selectedMember.status === 'active' && (
+                            <div className="pt-2 grid grid-cols-2 gap-2">
+                                <SquircleButton 
+                                    variant="gold" 
+                                    size="sm" 
+                                    icon={Sparkles}
+                                    onClick={() => {
+                                        setRenewMemberOpen(selectedMember);
+                                        setRenewPackageId(String(selectedMember.packageId || (liveDatabase?.packages?.[0]?.id || 1)));
+                                    }}
+                                >
+                                    Early Renew (Rule B)
+                                </SquircleButton>
+                                <SquircleButton 
+                                    variant="outline" 
+                                    size="sm" 
+                                    icon={Clock}
+                                    onClick={() => {
+                                        setFreezeMemberOpen(selectedMember);
+                                    }}
+                                >
+                                    Freeze Hold (Rule A)
+                                </SquircleButton>
+                            </div>
+                        )}
                     </div>
                 </ModalSheet>
             )}
+
+            {/* MODAL 6: EARLY RENEW MEMBERSHIP PASS (RULE B) */}
+            {renewMemberOpen && (
+                <ModalSheet
+                    isOpen={!!renewMemberOpen}
+                    onClose={() => setRenewMemberOpen(null)}
+                    title={`Early Renew Membership: ${renewMemberOpen.name}`}
+                    description="Implements Rule B: Chained start date guarantees zero lost days."
+                    footer={
+                        <div className="flex items-center justify-end gap-2 w-full">
+                            <SquircleButton variant="ghost" onClick={() => setRenewMemberOpen(null)}>Cancel</SquircleButton>
+                            <SquircleButton 
+                                variant="gold" 
+                                icon={Sparkles} 
+                                disabled={isSubmittingRenew}
+                                onClick={handleRenewSubmit}
+                            >
+                                {isSubmittingRenew ? 'Processing...' : 'Confirm Chained Renewal'}
+                            </SquircleButton>
+                        </div>
+                    }
+                >
+                    <form onSubmit={handleRenewSubmit} className="space-y-4 text-xs">
+                        <div className="p-3 rounded-[12px] bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 space-y-1">
+                            <div className="font-bold flex items-center gap-1.5">
+                                <Sparkles className="h-4 w-4" /> Rule B Protection
+                            </div>
+                            <p className="text-[11px] text-muted-foreground">
+                                Active pass expires on <strong className="text-foreground">{renewMemberOpen.expiryDate}</strong>. The renewal pass will automatically be scheduled to activate on the very next calendar day.
+                            </p>
+                        </div>
+
+                        <div>
+                            <label className="text-muted-foreground block mb-1">Select Renewal Package</label>
+                            <select 
+                                value={renewPackageId} 
+                                onChange={(e) => setRenewPackageId(e.target.value)}
+                                className="w-full rounded-[12px] border border-border bg-background px-3 py-2 text-foreground font-semibold"
+                            >
+                                {(liveDatabase?.packages || []).map((pkg: any) => (
+                                    <option key={pkg.id} value={pkg.id}>
+                                        {pkg.package_name} — ₹{Number(pkg.price).toLocaleString()} ({pkg.duration_days} Days)
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+
+                        <div>
+                            <label className="text-muted-foreground block mb-1">Initial Payment Amount (₹) [Rule C Threshold]</label>
+                            <input 
+                                type="number" 
+                                placeholder="Leave empty for full package price"
+                                value={renewPaidAmount}
+                                onChange={(e) => setRenewPaidAmount(e.target.value)}
+                                className="w-full rounded-[12px] border border-border bg-background px-3 py-2 font-mono text-base font-bold text-foreground" 
+                            />
+                            <span className="text-[10px] text-muted-foreground block mt-1">Minimum 50% deposit required for instant active authorization.</span>
+                        </div>
+
+                        <div>
+                            <label className="text-muted-foreground block mb-1">Payment Method</label>
+                            <div className="grid grid-cols-4 gap-2">
+                                {(['Cash', 'UPI', 'Card', 'Bank Transfer'] as const).map((m) => (
+                                    <button 
+                                        key={m} 
+                                        type="button" 
+                                        onClick={() => setRenewMethod(m)}
+                                        className={`py-2 rounded-[10px] border text-xs font-semibold transition-all ${
+                                            renewMethod === m 
+                                                ? 'border-amber-500 bg-amber-500/10 text-amber-500 font-bold' 
+                                                : 'border-border bg-muted/30 text-foreground hover:bg-muted'
+                                        }`}
+                                    >
+                                        {m}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    </form>
+                </ModalSheet>
+            )}
+
+            {/* MODAL 7: MEDICAL / VACATION FREEZE PASS (RULE A) */}
+            {freezeMemberOpen && (
+                <ModalSheet
+                    isOpen={!!freezeMemberOpen}
+                    onClose={() => setFreezeMemberOpen(null)}
+                    title={`Apply Membership Hold: ${freezeMemberOpen.name}`}
+                    description="Implements Rule A: Freezes pass and extends expiration by exact hold days upon resumption."
+                    footer={
+                        <div className="flex items-center justify-end gap-2 w-full">
+                            <SquircleButton variant="ghost" onClick={() => setFreezeMemberOpen(null)}>Cancel</SquircleButton>
+                            <SquircleButton 
+                                variant="gold" 
+                                icon={Clock} 
+                                disabled={isSubmittingFreeze}
+                                onClick={handleFreezeSubmit}
+                            >
+                                {isSubmittingFreeze ? 'Freezing...' : 'Apply Membership Freeze'}
+                            </SquircleButton>
+                        </div>
+                    }
+                >
+                    <form onSubmit={handleFreezeSubmit} className="space-y-4 text-xs">
+                        <div className="p-3 rounded-[12px] bg-cyan-500/10 border border-cyan-500/20 text-cyan-600 dark:text-cyan-400 space-y-1">
+                            <div className="font-bold flex items-center gap-1.5">
+                                <Clock className="h-4 w-4" /> Rule A Guarantee
+                            </div>
+                            <p className="text-[11px] text-muted-foreground">
+                                The member will not lose any active days. Upon unfreezing, the expiration date ({freezeMemberOpen.expiryDate}) will be pushed forward by the calculated hold duration.
+                            </p>
+                        </div>
+
+                        <div>
+                            <label className="text-muted-foreground block mb-1">Freeze Effective Start Date</label>
+                            <input 
+                                type="date" 
+                                value={freezeStartDate}
+                                onChange={(e) => setFreezeStartDate(e.target.value)}
+                                className="w-full rounded-[12px] border border-border bg-background px-3 py-2 text-foreground font-mono" 
+                            />
+                        </div>
+
+                        <div>
+                            <label className="text-muted-foreground block mb-1">Requested Duration (Days)</label>
+                            <input 
+                                type="number" 
+                                min="1" 
+                                max="180" 
+                                value={freezeDays}
+                                onChange={(e) => setFreezeDays(e.target.value)}
+                                className="w-full rounded-[12px] border border-border bg-background px-3 py-2 font-mono text-foreground font-bold" 
+                            />
+                        </div>
+
+                        <div>
+                            <label className="text-muted-foreground block mb-1">Operational / Medical Reason</label>
+                            <textarea 
+                                rows={3} 
+                                value={freezeReason}
+                                onChange={(e) => setFreezeReason(e.target.value)}
+                                placeholder="Document reason (e.g. Orthopedic surgery, travel, relocation)..."
+                                className="w-full rounded-[12px] border border-border bg-background p-2.5 text-foreground" 
+                            />
+                        </div>
+                    </form>
+                </ModalSheet>
+            )}
+
+            {/* MODAL 8: CREATE MEMBERSHIP PACKAGE */}
+            <ModalSheet
+                isOpen={createPackageOpen}
+                onClose={() => setCreatePackageOpen(false)}
+                title="Create Tiered Membership Package"
+                description="Configure pricing, duration, and access privileges for new member signups."
+                footer={
+                    <div className="flex items-center justify-end gap-2 w-full">
+                        <SquircleButton variant="ghost" onClick={() => setCreatePackageOpen(false)}>Cancel</SquircleButton>
+                        <SquircleButton 
+                            variant="gold" 
+                            icon={Plus} 
+                            disabled={isSubmittingPkg}
+                            onClick={handleCreatePackageSubmit}
+                        >
+                            {isSubmittingPkg ? 'Creating...' : 'Publish Package'}
+                        </SquircleButton>
+                    </div>
+                }
+            >
+                <form onSubmit={handleCreatePackageSubmit} className="space-y-4 text-xs">
+                    <div>
+                        <label className="text-muted-foreground block mb-1">Package Name</label>
+                        <input 
+                            type="text" 
+                            placeholder="e.g. Student Semester Pass" 
+                            value={pkgName}
+                            onChange={(e) => setPkgName(e.target.value)}
+                            className="w-full rounded-[12px] border border-border bg-background px-3 py-2 text-foreground font-semibold" 
+                        />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                        <div>
+                            <label className="text-muted-foreground block mb-1">Package Type</label>
+                            <select 
+                                value={pkgType}
+                                onChange={(e) => setPkgType(e.target.value)}
+                                className="w-full rounded-[12px] border border-border bg-background px-3 py-2 text-foreground"
+                            >
+                                <option value="standard">Standard</option>
+                                <option value="vip">VIP All-Access</option>
+                                <option value="crossfit">CrossFit</option>
+                                <option value="student">Student</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label className="text-muted-foreground block mb-1">Duration (Days)</label>
+                            <input 
+                                type="number" 
+                                min="1" 
+                                value={pkgDuration}
+                                onChange={(e) => setPkgDuration(e.target.value)}
+                                className="w-full rounded-[12px] border border-border bg-background px-3 py-2 font-mono text-foreground font-bold" 
+                            />
+                        </div>
+                    </div>
+
+                    <div>
+                        <label className="text-muted-foreground block mb-1">Price (₹)</label>
+                        <input 
+                            type="number" 
+                            min="0" 
+                            value={pkgPrice}
+                            onChange={(e) => setPkgPrice(e.target.value)}
+                            className="w-full rounded-[12px] border border-border bg-background px-3 py-2 font-mono text-base font-bold text-foreground" 
+                        />
+                    </div>
+
+                    <div>
+                        <label className="text-muted-foreground block mb-1">Description & Privileges</label>
+                        <textarea 
+                            rows={3} 
+                            value={pkgDesc}
+                            onChange={(e) => setPkgDesc(e.target.value)}
+                            placeholder="Included amenities, locker privileges, trainer sessions..."
+                            className="w-full rounded-[12px] border border-border bg-background p-2.5 text-foreground" 
+                        />
+                    </div>
+                </form>
+            </ModalSheet>
         </PortalLayout>
     );
 }

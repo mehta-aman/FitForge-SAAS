@@ -2,6 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\MembershipFreezeRequest;
+use App\Http\Requests\MembershipRenewRequest;
+use App\Http\Requests\MembershipUnfreezeRequest;
+use App\Http\Requests\StorePackageRequest;
 use App\Models\Attendance;
 use App\Models\Booking;
 use App\Models\Category;
@@ -15,6 +19,8 @@ use App\Models\Payment;
 use App\Models\RefundRequest;
 use App\Models\User;
 use App\Models\Workout;
+use App\Modules\Membership\Exceptions\MembershipLifecycleException;
+use App\Modules\Membership\Services\MembershipLifecycleService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -42,14 +48,30 @@ class DashboardController extends Controller
         $outstandingDues = Booking::sum('balance_due');
         $pendingRefunds = RefundRequest::where('status', 'pending')->count();
 
-        // 2. Members with Profile and Active Booking
+        // Membership Lifecycle Status Counts
+        $activeMemberships = Booking::where('status', 'active')->count();
+        $scheduledMemberships = Booking::where('status', 'scheduled')->count();
+        $frozenMemberships = Booking::where('status', 'frozen')->count();
+        $expiredMemberships = Booking::where('status', 'expired')->count();
+
+        // 2. Members with Profile, Bookings, and Freeze Records
         $members = User::where('role', 'member')
-            ->with(['memberProfile', 'bookings.package'])
+            ->with(['memberProfile', 'bookings.package', 'bookings.freezes'])
             ->latest()
             ->get()
             ->map(function ($u) {
                 $profile = $u->memberProfile;
-                $activeBooking = $u->bookings->first();
+
+                // Pick current relevant booking: active > frozen > scheduled > first
+                $activeBooking = $u->bookings->where('status', 'active')->first()
+                    ?? $u->bookings->where('status', 'frozen')->first()
+                    ?? $u->bookings->where('status', 'scheduled')->first()
+                    ?? $u->bookings->first();
+
+                $activeFreeze = $activeBooking?->freezes
+                    ?->where('status', 'active')
+                    ?->whereNull('resumed_at')
+                    ?->first();
 
                 return [
                     'id' => $u->id,
@@ -59,7 +81,21 @@ class DashboardController extends Controller
                     'phone' => $u->phone ?? '+91 9800000000',
                     'plan' => $activeBooking?->package?->package_name ?? 'Basic Monthly Pass',
                     'status' => $activeBooking?->status ?? 'active',
-                    'expiryDate' => $activeBooking?->expire_date ?? Carbon::now()->addMonths(3)->format('Y-m-d'),
+                    'startDate' => $activeBooking?->start_date ? Carbon::parse($activeBooking->start_date)->format('Y-m-d') : Carbon::now()->format('Y-m-d'),
+                    'expiryDate' => $activeBooking?->expire_date ? Carbon::parse($activeBooking->expire_date)->format('Y-m-d') : Carbon::now()->addMonths(3)->format('Y-m-d'),
+                    'bookingId' => $activeBooking?->id,
+                    'bookingNumber' => $activeBooking?->booking_number,
+                    'packageId' => $activeBooking?->package_id,
+                    'paidAmount' => $activeBooking?->paid_amount ?? 0,
+                    'totalAmount' => $activeBooking?->total_amount ?? 0,
+                    'balanceDue' => $activeBooking?->balance_due ?? 0,
+                    'isFrozen' => $activeBooking?->status === 'frozen',
+                    'freezeInfo' => $activeFreeze ? [
+                        'id' => $activeFreeze->id,
+                        'startDate' => Carbon::parse($activeFreeze->start_date)->format('Y-m-d'),
+                        'endDate' => Carbon::parse($activeFreeze->end_date)->format('Y-m-d'),
+                        'reason' => $activeFreeze->reason,
+                    ] : null,
                     'gender' => ucfirst($profile?->gender ?? 'male'),
                     'height' => $profile?->height ?? '178 cm',
                     'weight' => $profile?->weight ?? '80 kg',
@@ -141,6 +177,10 @@ class DashboardController extends Controller
                     'revenueMTD' => '₹' . number_format($revenueMTD, 2),
                     'outstandingDues' => '₹' . number_format($outstandingDues, 2),
                     'pendingRefunds' => $pendingRefunds,
+                    'activeMemberships' => $activeMemberships,
+                    'scheduledMemberships' => $scheduledMemberships,
+                    'frozenMemberships' => $frozenMemberships,
+                    'expiredMemberships' => $expiredMemberships,
                 ],
                 'members' => $members,
                 'attendanceLogs' => $attendanceLogs,
@@ -155,8 +195,9 @@ class DashboardController extends Controller
 
     /**
      * Record a member check-in (Fast QR scanner or Kiosk).
+     * Enforces pass validity and Rule C Initial Payment Threshold.
      */
-    public function checkIn(Request $request): JsonResponse
+    public function checkIn(Request $request, MembershipLifecycleService $lifecycleService): JsonResponse
     {
         $validated = $request->validate([
             'member_code' => 'required|string',
@@ -165,13 +206,26 @@ class DashboardController extends Controller
 
         $profile = MemberProfile::where('member_code', $validated['member_code'])
             ->orWhere('qr_checkin_token', $validated['member_code'])
+            ->with('user')
             ->first();
 
-        if (!$profile) {
+        if (!$profile || !$profile->user) {
             return response()->json([
                 'success' => false,
+                'code' => 'MEMBER_NOT_FOUND',
                 'message' => 'Member code or QR pass not recognized.',
             ], 404);
+        }
+
+        // Validate access through membership lifecycle engine
+        $access = $lifecycleService->validateAccessForCheckIn($profile->user);
+
+        if (!$access['eligible']) {
+            return response()->json([
+                'success' => false,
+                'code' => $access['code'],
+                'message' => $access['message'],
+            ], 403);
         }
 
         $gym = Gym::first();
@@ -192,6 +246,93 @@ class DashboardController extends Controller
             'attendance' => $attendance,
             'active_on_floor' => $activeCount,
         ]);
+    }
+
+    /**
+     * Renew an existing member's pass.
+     * Implements Rule B Chained Early Renewal.
+     */
+    public function renewMembership(MembershipRenewRequest $request, MembershipLifecycleService $lifecycleService): RedirectResponse
+    {
+        $user = User::findOrFail($request->user_id);
+        $package = Package::findOrFail($request->package_id);
+
+        try {
+            $booking = $lifecycleService->renew(
+                user: $user,
+                package: $package,
+                paymentData: [
+                    'paid_amount' => $request->paid_amount,
+                    'payment_method' => $request->payment_method ?? 'Cash',
+                ],
+                actor: auth()->user()
+            );
+
+            $msg = $booking->status === 'scheduled'
+                ? "Early renewal pass scheduled to activate on " . Carbon::parse($booking->start_date)->format('d M Y') . "."
+                : "Membership pass renewed and activated successfully.";
+
+            return redirect()->route('dashboard')->with('success', $msg);
+        } catch (MembershipLifecycleException $e) {
+            return redirect()->route('dashboard')->with('error', $e->getMessage());
+        }
+    }
+
+    /**
+     * Freeze an active membership.
+     * Implements Rule A Freeze Hold.
+     */
+    public function freezeMembership(MembershipFreezeRequest $request, MembershipLifecycleService $lifecycleService): RedirectResponse
+    {
+        $booking = Booking::findOrFail($request->booking_id);
+
+        try {
+            $freeze = $lifecycleService->freeze(
+                booking: $booking,
+                freezeData: $request->validated(),
+                actor: auth()->user()
+            );
+
+            return redirect()->route('dashboard')->with('success', "Membership pass frozen until " . Carbon::parse($freeze->end_date)->format('d M Y') . ".");
+        } catch (MembershipLifecycleException $e) {
+            return redirect()->route('dashboard')->with('error', $e->getMessage());
+        }
+    }
+
+    /**
+     * Unfreeze and resume a frozen membership.
+     * Implements Rule A Expiry Extension Math.
+     */
+    public function unfreezeMembership(MembershipUnfreezeRequest $request, MembershipLifecycleService $lifecycleService): RedirectResponse
+    {
+        $booking = Booking::findOrFail($request->booking_id);
+
+        try {
+            $result = $lifecycleService->unfreeze(
+                target: $booking,
+                actor: auth()->user(),
+                resumptionReason: $request->reason
+            );
+
+            return redirect()->route('dashboard')->with('success', "Membership resumed! Expiration extended by {$result['extended_days']} days to " . Carbon::parse($result['new_expire_date'])->format('d M Y') . ".");
+        } catch (MembershipLifecycleException $e) {
+            return redirect()->route('dashboard')->with('error', $e->getMessage());
+        }
+    }
+
+    /**
+     * Store a new membership package / pricing tier.
+     */
+    public function storePackage(StorePackageRequest $request): RedirectResponse
+    {
+        $gym = Gym::first();
+
+        Package::create(array_merge($request->validated(), [
+            'gym_id' => $gym->id,
+            'status' => 'active',
+        ]));
+
+        return redirect()->route('dashboard')->with('success', 'New membership package created successfully.');
     }
 
     /**

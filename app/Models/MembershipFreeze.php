@@ -19,7 +19,16 @@ class MembershipFreeze extends Model
         'reason',
         'status',
         'extended_days',
+        'resumed_at',
+        'resumed_by_user_id',
         'created_by_user_id',
+    ];
+
+    protected $casts = [
+        'start_date' => 'date',
+        'end_date' => 'date',
+        'resumed_at' => 'datetime',
+        'extended_days' => 'integer',
     ];
 
     public function gym(): BelongsTo
@@ -35,5 +44,15 @@ class MembershipFreeze extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id');
+    }
+
+    public function createdBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by_user_id');
+    }
+
+    public function resumedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'resumed_by_user_id');
     }
 }
