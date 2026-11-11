@@ -118,15 +118,28 @@ export function PortalLayout({
                         })}
                     </nav>
 
-                    {/* Right Utilities (Theme Toggle, QR Button, Profile) */}
+                    {/* Right Utilities (Theme Toggle, QR Button, Sign Out) */}
                     <div className="flex items-center gap-2.5">
                         <ThemeToggle variant="compact" />
 
                         {role === 'member' && (
-                            <SquircleButton variant="gold" size="sm" icon={QrCode}>
-                                Check In
-                            </SquircleButton>
+                            <Link href="/kiosk">
+                                <SquircleButton variant="gold" size="sm" icon={QrCode}>
+                                    Check In Kiosk
+                                </SquircleButton>
+                            </Link>
                         )}
+
+                        <Link
+                            href="/logout"
+                            method="post"
+                            as="button"
+                            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[12px] bg-muted/50 hover:bg-rose-500/10 border border-border/60 hover:border-rose-500/30 text-xs font-semibold text-muted-foreground hover:text-rose-500 transition-colors"
+                            title="Sign out of current account"
+                        >
+                            <LogOut className="h-3.5 w-3.5" />
+                            <span>Sign Out</span>
+                        </Link>
 
                         {/* Mobile Menu Hamburger */}
                         <button
@@ -157,6 +170,17 @@ export function PortalLayout({
                                 </Link>
                             );
                         })}
+                        <div className="pt-2 border-t border-border/60">
+                            <Link
+                                href="/logout"
+                                method="post"
+                                as="button"
+                                className="flex w-full items-center gap-3 rounded-[14px] px-3.5 py-2.5 text-sm font-semibold text-rose-500 hover:bg-rose-500/10 transition-colors"
+                            >
+                                <LogOut className="h-4 w-4" />
+                                <span>Sign Out</span>
+                            </Link>
+                        </div>
                     </div>
                 )}
             </header>

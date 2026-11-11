@@ -35,6 +35,34 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     use HasFactory, Notifiable, PasskeyAuthenticatable, TwoFactorAuthenticatable;
 
     /**
+     * The accessors to append to the model's array form.
+     *
+     * @var array<int, string>
+     */
+    protected $appends = ['role'];
+
+    /**
+     * Determine role dynamically for UI portal routing and Spatie team context.
+     */
+    public function getRoleAttribute(): string
+    {
+        if (str_contains($this->email, 'superadmin') || str_contains($this->email, 'admin@fitforge')) {
+            return 'super_admin';
+        }
+        if (str_contains($this->email, 'manager')) {
+            return 'manager';
+        }
+        if (str_contains($this->email, 'trainer') || str_contains($this->email, 'coach')) {
+            return 'trainer';
+        }
+        if (str_contains($this->email, 'member') || str_contains($this->email, 'atul') || str_contains($this->email, 'alex') || str_contains($this->email, 'elena')) {
+            return 'member';
+        }
+
+        return 'owner';
+    }
+
+    /**
      * Get the attributes that should be cast.
      *
      * @return array<string, string>
