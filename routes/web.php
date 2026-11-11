@@ -2,12 +2,17 @@
 
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\GymRegistrationController;
+use App\Http\Controllers\PublicGymPortalController;
 use App\Http\Controllers\SuperAdminController;
 use Illuminate\Support\Facades\Route;
 
 Route::inertia('/', 'welcome')->name('home');
 Route::inertia('kiosk', 'kiosk')->name('kiosk');
 Route::inertia('design-system', 'design-system')->name('design-system');
+
+// Step 7: Public Dedicated Gym Portal & Self-Registration ({slug}.fitforge.app / /gym/{slug})
+Route::get('gym/{slug}', [PublicGymPortalController::class, 'show'])->name('gym.portal');
+Route::post('gym/{slug}/join', [PublicGymPortalController::class, 'join'])->name('gym.join');
 
 // Step 5: Gym Onboarding & Registration Wizard
 Route::get('register-gym', [GymRegistrationController::class, 'create'])->name('register-gym');

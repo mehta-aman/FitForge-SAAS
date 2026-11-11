@@ -1,0 +1,232 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Booking;
+use App\Models\EmployeeProfile;
+use App\Models\Gym;
+use App\Models\MemberProfile;
+use App\Models\Package;
+use App\Models\User;
+use App\Services\AccessEligibilityService;
+use App\Services\PaymentLedgerService;
+use App\Services\TenantContext;
+use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rules\Password;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class PublicGymPortalController extends Controller
+{
+    public function __construct(
+        protected AccessEligibilityService $eligibilityService,
+        protected PaymentLedgerService $ledgerService,
+        protected TenantContext $tenantContext
+    ) {}
+
+    /**
+     * Display the public branded gym portal for any prospective or existing athlete.
+     */
+    public function show(string $slug): Response
+    {
+        $gym = Gym::where('slug', $slug)->firstOrFail();
+
+        // Bind tenant context for page session
+        $this->tenantContext->setTenant($gym);
+
+        $packages = Package::withoutTenant()
+            ->where('gym_id', $gym->id)
+            ->where('status', 'active')
+            ->orderBy('price', 'asc')
+            ->get()
+            ->map(fn ($p) => [
+                'id' => $p->id,
+                'name' => $p->package_name,
+                'package_type' => $p->package_type,
+                'duration_days' => $p->duration_days,
+                'price' => (float) $p->price,
+                'price_formatted' => ($gym->currency_symbol ?? '₹') . number_format((float) $p->price, 2),
+                'description' => $p->description,
+                'min_initial_required' => $this->eligibilityService->calculateRequiredInitialPayment((float) $p->price, $gym),
+            ]);
+
+        $trainers = EmployeeProfile::withoutTenant()
+            ->where('gym_id', $gym->id)
+            ->with('user')
+            ->get()
+            ->map(fn ($emp) => [
+                'id' => $emp->id,
+                'name' => $emp->user?->name ?? 'Staff Coach',
+                'job_title' => $emp->job_title,
+                'specialization' => $emp->specialization,
+                'bio' => $emp->bio,
+                'hourly_rate' => (float) $emp->hourly_rate,
+                'avatar_url' => $emp->user?->avatar_url,
+            ]);
+
+        $amenities = [
+            'Olympic Weightlifting Platforms & Bumper Plates',
+            'Full Cardiovascular Suite & Assault Conditioning',
+            'Contactless Fast QR Kiosk Check-In Station',
+            'Secure Lockers, Steam Room & Shower Suites',
+            'In-App Biometric Tracking & Weight Logs',
+            'Day-Specific Workout Routine Assignments',
+        ];
+
+        $facilityHours = [
+            ['days' => 'Monday – Friday', 'hours' => '05:30 AM – 10:30 PM', 'peak' => '06:00 PM – 08:30 PM'],
+            ['days' => 'Saturday', 'hours' => '06:00 AM – 09:30 PM', 'peak' => '08:00 AM – 11:00 AM'],
+            ['days' => 'Sunday (Active Recovery)', 'hours' => '07:00 AM – 01:00 PM', 'peak' => '08:30 AM – 11:30 AM'],
+        ];
+
+        return Inertia::render('gym/portal', [
+            'gym' => [
+                'id' => $gym->id,
+                'name' => $gym->name,
+                'slug' => $gym->slug,
+                'brand_color' => $gym->brand_color ?? '#6366f1',
+                'currency_symbol' => $gym->currency_symbol ?? '₹',
+                'logo_url' => $gym->logo_url,
+                'address' => $gym->address ?? 'Main Athletic Facility',
+                'phone' => $gym->phone ?? '+91 11 4455 6677',
+                'email' => $gym->email ?? "hello@{$gym->slug}.fitforge.app",
+                'status' => $gym->status,
+                'min_initial_payment_type' => $gym->min_initial_payment_type,
+                'min_initial_payment_val' => (float) $gym->min_initial_payment_val,
+            ],
+            'packages' => $packages,
+            'trainers' => $trainers,
+            'amenities' => $amenities,
+            'facilityHours' => $facilityHours,
+        ]);
+    }
+
+    /**
+     * Process member self-registration and package enrollment from the public portal.
+     */
+    public function join(Request $request, string $slug)
+    {
+        $gym = Gym::where('slug', $slug)->firstOrFail();
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
+            'password' => ['required', 'confirmed', Password::default()],
+            'phone' => ['nullable', 'string', 'max:30'],
+            'gender' => ['nullable', 'string', 'max:20'],
+            'birthdate' => ['nullable', 'date'],
+            'package_id' => ['required', 'exists:packages,id'],
+            'initial_deposit' => ['required', 'numeric', 'min:0'],
+            'payment_method' => ['required', 'string', 'in:Cash,Card,UPI,Online'],
+        ]);
+
+        $package = Package::withoutTenant()->where('gym_id', $gym->id)->findOrFail($validated['package_id']);
+        $totalAmount = (float) $package->price;
+        $initialDeposit = round((float) $validated['initial_deposit'], 2);
+
+        if ($initialDeposit > $totalAmount) {
+            return back()->withErrors(['initial_deposit' => 'Initial deposit cannot exceed package price.']);
+        }
+
+        $requiredInitial = $this->eligibilityService->calculateRequiredInitialPayment($totalAmount, $gym);
+
+        // Determine initial booking pass status based on Rule C policy
+        $passStatus = ($initialDeposit >= $requiredInitial && $initialDeposit > 0) ? 'active' : 'pending';
+        $paymentStatus = ($initialDeposit >= $totalAmount) ? 'full' : (($initialDeposit > 0) ? 'partial' : 'unpaid');
+        $balanceDue = max(0.0, round($totalAmount - $initialDeposit, 2));
+
+        $user = null;
+
+        DB::transaction(function () use ($validated, $gym, $package, $totalAmount, $initialDeposit, $balanceDue, $passStatus, $paymentStatus, &$user) {
+            // 1. Create User
+            $user = User::create([
+                'gym_id' => $gym->id,
+                'name' => $validated['name'],
+                'email' => strtolower(trim($validated['email'])),
+                'password' => Hash::make($validated['password']),
+                'role' => 'member',
+                'phone' => $validated['phone'] ?? null,
+                'gender' => $validated['gender'] ?? null,
+                'birthdate' => $validated['birthdate'] ?? null,
+                'status' => 'active',
+                'approval_status' => 'approved',
+            ]);
+
+            // 2. Create Member Profile with unique tokens
+            $memberCode = 'MEM-' . strtoupper(Str::random(6));
+            $qrToken = 'QR-' . strtoupper($gym->slug) . '-' . strtoupper(Str::random(10));
+
+            MemberProfile::create([
+                'gym_id' => $gym->id,
+                'user_id' => $user->id,
+                'member_code' => $memberCode,
+                'qr_checkin_token' => $qrToken,
+                'emergency_contact_phone' => $validated['phone'] ?? null,
+                'fitness_goals' => 'Strength, conditioning, and physique optimization',
+            ]);
+
+            // 3. Assign gym_user pivot
+            DB::table('gym_user')->insert([
+                'gym_id' => $gym->id,
+                'user_id' => $user->id,
+                'role' => 'member',
+                'status' => 'approved',
+                'joined_at' => now(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            // 4. Assign Spatie member role for this gym team
+            if (function_exists('setPermissionsTeamId')) {
+                setPermissionsTeamId($gym->id);
+            }
+            $user->assignRole('member');
+
+            // 5. Create Initial Booking Pass (with balance due = total amount, ready for ledger recording)
+            $today = Carbon::today();
+            $durationDays = $package->duration_days > 0 ? $package->duration_days : 30;
+            $expireDate = (clone $today)->addDays($durationDays);
+
+            $booking = Booking::withoutTenant()->create([
+                'gym_id' => $gym->id,
+                'user_id' => $user->id,
+                'package_id' => $package->id,
+                'booking_number' => 'BKG-' . strtoupper(Str::random(8)),
+                'status' => 'pending',
+                'start_date' => $today->format('Y-m-d'),
+                'expire_date' => $expireDate->format('Y-m-d'),
+                'total_amount' => $totalAmount,
+                'paid_amount' => 0.00,
+                'balance_due' => $totalAmount,
+                'payment_status' => 'unpaid',
+                'notes' => 'Self-enrolled via public gym portal.',
+            ]);
+
+            // 6. Record Initial Deposit Payment if paid > 0 (FinancialService asserts invariant and promotes to active if threshold met)
+            if ($initialDeposit > 0) {
+                $this->ledgerService->recordPayment(
+                    $booking,
+                    [
+                        'amount' => $initialDeposit,
+                        'payment_method' => $validated['payment_method'],
+                        'note' => 'Initial enrollment deposit via public portal.',
+                    ],
+                    $user
+                );
+            }
+        });
+
+        // Automatically log in the member
+        auth()->login($user);
+
+        $statusMsg = $passStatus === 'active'
+            ? "Welcome to {$gym->name}! Your active digital pass and QR code have been issued."
+            : "Welcome to {$gym->name}! Your registration is complete. Please clear remaining dues of {$gym->currency_symbol}{$balanceDue} at reception to activate your pass.";
+
+        return redirect()->route('dashboard')->with('status', $statusMsg);
+    }
+}
