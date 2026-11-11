@@ -1,117 +1,371 @@
-import { Form, Head } from '@inertiajs/react';
+import React, { useState, useMemo } from 'react';
+import { Head, Link, useForm } from '@inertiajs/react';
+import { GlassCard } from '@/components/ui/glass-card';
+import { SquircleButton } from '@/components/ui/squircle-button';
+import { ThemeToggle } from '@/components/ui/theme-toggle';
 import InputError from '@/components/input-error';
-import PasswordInput from '@/components/password-input';
-import TextLink from '@/components/text-link';
-import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
+import PasskeyVerify from '@/components/passkey-verify';
 import { register } from '@/routes';
 import { store } from '@/routes/login';
 import { request } from '@/routes/password';
-import PasskeyVerify from '@/components/passkey-verify';
+import {
+    Building2,
+    Sparkles,
+    ShieldCheck,
+    Lock,
+    Mail,
+    ArrowRight,
+    Eye,
+    EyeOff,
+    QrCode,
+    Dumbbell,
+    Globe,
+    User,
+    CheckCircle2,
+    Shield,
+    Activity,
+    Layers,
+} from 'lucide-react';
 
-type Props = {
+interface Props {
     status?: string;
-    canResetPassword: boolean;
-};
+    canResetPassword?: boolean;
+}
 
-export default function Login({ status, canResetPassword }: Props) {
+export default function Login({ status, canResetPassword = true }: Props) {
+    const [showPassword, setShowPassword] = useState(false);
+
+    const { data, setData, post, processing, errors, reset } = useForm({
+        email: '',
+        password: '',
+        remember: false,
+    });
+
+    const submit = (e: React.FormEvent) => {
+        e.preventDefault();
+        post(store.url(), {
+            onFinish: () => reset('password'),
+        });
+    };
+
+    // Real-time dynamic role detection based on email input
+    const detectedRole = useMemo(() => {
+        const e = data.email.toLowerCase().trim();
+        if (!e) return null;
+
+        if (e.includes('superadmin') || e.includes('admin@fitforge')) {
+            return {
+                role: 'super_admin',
+                title: 'Platform Super-Admin',
+                portal: 'Multi-Tenant Platform SaaS Architecture Console',
+                icon: Globe,
+                badgeColor: 'bg-purple-500/15 border-purple-500/40 text-purple-300',
+                glowColor: 'shadow-purple-500/10',
+            };
+        }
+        if (e.includes('owner')) {
+            return {
+                role: 'owner',
+                title: 'Gym Owner / Franchisee',
+                portal: 'Executive Control Center & Option A Financials',
+                icon: ShieldCheck,
+                badgeColor: 'bg-amber-500/15 border-amber-500/40 text-amber-400',
+                glowColor: 'shadow-amber-500/10',
+            };
+        }
+        if (e.includes('manager')) {
+            return {
+                role: 'manager',
+                title: 'Front Desk / Operations Manager',
+                portal: 'Operations Console & Desk Attendance (Option A Shield Active)',
+                icon: Building2,
+                badgeColor: 'bg-sky-500/15 border-sky-500/40 text-sky-400',
+                glowColor: 'shadow-sky-500/10',
+            };
+        }
+        if (e.includes('trainer') || e.includes('coach')) {
+            return {
+                role: 'trainer',
+                title: 'Certified Coach & Trainer',
+                portal: 'Coach Hub, Athlete Rosters & Workout Routine Designer',
+                icon: Dumbbell,
+                badgeColor: 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400',
+                glowColor: 'shadow-emerald-500/10',
+            };
+        }
+        if (e.includes('member') || e.includes('atul') || e.includes('alex') || e.includes('elena') || e.includes('@')) {
+            return {
+                role: 'member',
+                title: 'Gym Athlete / Member',
+                portal: 'Athlete Performance Portal, Digital QR Pass & Routine Logger',
+                icon: User,
+                badgeColor: 'bg-amber-500/15 border-amber-500/40 text-amber-300',
+                glowColor: 'shadow-amber-500/10',
+            };
+        }
+        return null;
+    }, [data.email]);
+
+    const setQuickPersona = (email: string, password = 'password') => {
+        setData((prev) => ({
+            ...prev,
+            email,
+            password,
+        }));
+    };
+
     return (
-        <>
-            <Head title="Log in" />
+        <div className="min-h-screen bg-background text-foreground antialiased selection:bg-amber-500 selection:text-slate-950 flex flex-col justify-between relative overflow-hidden">
+            <Head title="Sign In — FitForge Unified Universal Portal" />
 
-            <PasskeyVerify />
+            {/* Ambient Background Glow Orbs */}
+            <div className="pointer-events-none absolute -top-40 left-1/2 -translate-x-1/2 h-[500px] w-[500px] rounded-full bg-amber-500/10 blur-[130px]" />
+            <div className="pointer-events-none absolute bottom-0 right-10 h-80 w-80 rounded-full bg-sky-500/10 blur-[120px]" />
 
-            <Form
-                {...store.form()}
-                resetOnSuccess={['password']}
-                className="flex flex-col gap-6"
-            >
-                {({ processing, errors }) => (
-                    <>
-                        <div className="grid gap-6">
-                            <div className="grid gap-2">
-                                <Label htmlFor="email">Email address</Label>
-                                <Input
-                                    id="email"
-                                    type="email"
-                                    name="email"
-                                    required
-                                    autoFocus
-                                    tabIndex={1}
-                                    autoComplete="email"
-                                    placeholder="email@example.com"
-                                />
+            {/* Top Navigation Bar */}
+            <header className="w-full border-b border-border/80 bg-background/80 backdrop-blur-xl px-4 sm:px-6 lg:px-8 py-3.5 flex items-center justify-between sticky top-0 z-30">
+                <Link href="/" className="flex items-center gap-2.5 group">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-[14px] bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950 shadow-md font-black tracking-tighter text-lg transition-transform group-hover:scale-105">
+                        FF
+                    </div>
+                    <div className="flex flex-col">
+                        <span className="text-base font-extrabold tracking-tight text-foreground font-mono">
+                            FITFORGE
+                        </span>
+                        <span className="text-[10px] uppercase font-bold tracking-wider text-amber-600 dark:text-amber-400 flex items-center gap-1">
+                            <Building2 className="h-2.5 w-2.5" />
+                            FitForge Elite Gym
+                        </span>
+                    </div>
+                </Link>
+
+                <div className="flex items-center gap-3">
+                    <Link
+                        href="/kiosk"
+                        className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-[12px] bg-white/5 hover:bg-white/10 border border-border/60 text-xs font-semibold text-muted-foreground hover:text-foreground transition-all"
+                    >
+                        <QrCode className="h-3.5 w-3.5 text-amber-500" />
+                        <span>Reception Kiosk</span>
+                    </Link>
+
+                    <ThemeToggle variant="compact" />
+                </div>
+            </header>
+
+            {/* Main Center Form */}
+            <main className="flex-1 flex items-center justify-center p-4 sm:p-6 lg:p-8 z-10">
+                <div className="w-full max-w-lg space-y-6">
+                    {/* Header Branding */}
+                    <div className="text-center space-y-2">
+                        <div className="inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3.5 py-1 text-xs font-semibold text-amber-600 dark:text-amber-400">
+                            <Sparkles className="h-3.5 w-3.5" />
+                            <span>Unified Role-Adaptive Authentication</span>
+                        </div>
+                        <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-foreground font-mono">
+                            SIGN IN TO FITFORGE
+                        </h1>
+                        <p className="text-xs sm:text-sm text-muted-foreground max-w-md mx-auto">
+                            Universal dual-login automatically detects whether you are an Athlete Member, Staff Trainer, Operations Manager, Gym Owner, or Super-Admin.
+                        </p>
+                    </div>
+
+                    {/* Quick Test Persona Selector */}
+                    <GlassCard radius="md" className="p-3.5 border-border/80 bg-muted/30">
+                        <div className="flex items-center justify-between mb-2">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                                <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                                1-Click Test Persona Fill:
+                            </span>
+                            <span className="text-[10px] text-muted-foreground font-mono">
+                                Pass: password
+                            </span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                            {[
+                                { role: 'owner', label: '👑 Owner', email: 'owner@fitforge.com' },
+                                { role: 'manager', label: '📋 Manager', email: 'manager@fitforge.com' },
+                                { role: 'trainer', label: '🏋️ Trainer', email: 'trainer@fitforge.com' },
+                                { role: 'member', label: '🏃 Member', email: 'member@fitforge.com' },
+                                { role: 'super_admin', label: '🌐 SuperAdmin', email: 'superadmin@fitforge.com' },
+                            ].map((p) => {
+                                const isCurrent = data.email === p.email;
+                                return (
+                                    <button
+                                        key={p.role}
+                                        type="button"
+                                        onClick={() => setQuickPersona(p.email)}
+                                        className={`px-2 py-1.5 rounded-[10px] text-xs font-semibold text-center transition-all ${
+                                            isCurrent
+                                                ? 'bg-amber-500 text-slate-950 font-bold shadow-md shadow-amber-500/20'
+                                                : 'bg-background/80 hover:bg-background border border-border/60 text-muted-foreground hover:text-foreground'
+                                        }`}
+                                    >
+                                        {p.label}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </GlassCard>
+
+                    {/* Main Glass Login Card */}
+                    <GlassCard radius="lg" glow="gold" className="p-6 sm:p-8 space-y-6">
+                        {/* Dynamic Real-time Role Detector Indicator */}
+                        {detectedRole ? (
+                            <div className={`p-3.5 rounded-[14px] border ${detectedRole.badgeColor} flex items-center gap-3 animate-in fade-in zoom-in-95 duration-200`}>
+                                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-background/60 shadow-sm">
+                                    <detectedRole.icon className="h-5 w-5" />
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                    <div className="text-xs font-black uppercase tracking-wider flex items-center gap-1.5">
+                                        <CheckCircle2 className="h-3.5 w-3.5" />
+                                        <span>Detected: {detectedRole.title}</span>
+                                    </div>
+                                    <p className="text-[11px] opacity-90 truncate mt-0.5">
+                                        Routes to: {detectedRole.portal}
+                                    </p>
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="p-3 rounded-[14px] border border-dashed border-border/80 bg-muted/20 text-center text-xs text-muted-foreground">
+                                Type your email address to automatically detect your role & dashboard
+                            </div>
+                        )}
+
+                        {/* Status notification */}
+                        {status && (
+                            <div className="p-3 rounded-[12px] bg-emerald-500/10 border border-emerald-500/20 text-xs font-semibold text-emerald-500 text-center">
+                                {status}
+                            </div>
+                        )}
+
+                        <form onSubmit={submit} className="space-y-4">
+                            {/* Email Input */}
+                            <div className="space-y-1.5">
+                                <Label htmlFor="email" className="text-xs font-bold text-foreground">
+                                    Email Address
+                                </Label>
+                                <div className="relative">
+                                    <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                                    <input
+                                        id="email"
+                                        type="email"
+                                        name="email"
+                                        value={data.email}
+                                        onChange={(e) => setData('email', e.target.value)}
+                                        required
+                                        autoFocus
+                                        autoComplete="email"
+                                        placeholder="e.g. owner@fitforge.com or member@fitforge.com"
+                                        className="w-full rounded-[14px] border border-border/80 bg-background/80 pl-10 pr-4 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-amber-500/50 backdrop-blur-md transition-all font-medium"
+                                    />
+                                </div>
                                 <InputError message={errors.email} />
                             </div>
 
-                            <div className="grid gap-2">
-                                <div className="flex items-center">
-                                    <Label htmlFor="password">Password</Label>
+                            {/* Password Input */}
+                            <div className="space-y-1.5">
+                                <div className="flex items-center justify-between">
+                                    <Label htmlFor="password" className="text-xs font-bold text-foreground">
+                                        Password
+                                    </Label>
                                     {canResetPassword && (
-                                        <TextLink
+                                        <Link
                                             href={request()}
-                                            className="ml-auto text-sm"
-                                            tabIndex={5}
+                                            className="text-xs text-amber-600 dark:text-amber-400 hover:underline font-semibold"
                                         >
-                                            Forgot your password?
-                                        </TextLink>
+                                            Forgot password?
+                                        </Link>
                                     )}
                                 </div>
-                                <PasswordInput
-                                    id="password"
-                                    name="password"
-                                    required
-                                    tabIndex={2}
-                                    autoComplete="current-password"
-                                    placeholder="Password"
-                                />
+                                <div className="relative">
+                                    <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                                    <input
+                                        id="password"
+                                        type={showPassword ? 'text' : 'password'}
+                                        name="password"
+                                        value={data.password}
+                                        onChange={(e) => setData('password', e.target.value)}
+                                        required
+                                        autoComplete="current-password"
+                                        placeholder="Enter your account password"
+                                        className="w-full rounded-[14px] border border-border/80 bg-background/80 pl-10 pr-10 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-amber-500/50 backdrop-blur-md transition-all font-medium"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowPassword(!showPassword)}
+                                        className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                                        tabIndex={-1}
+                                    >
+                                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                                    </button>
+                                </div>
                                 <InputError message={errors.password} />
                             </div>
 
-                            <div className="flex items-center space-x-3">
+                            {/* Remember Me Checkbox */}
+                            <div className="flex items-center space-x-2 pt-1">
                                 <Checkbox
                                     id="remember"
-                                    name="remember"
-                                    tabIndex={3}
+                                    checked={data.remember}
+                                    onCheckedChange={(checked) => setData('remember', !!checked)}
                                 />
-                                <Label htmlFor="remember">Remember me</Label>
+                                <Label htmlFor="remember" className="text-xs font-medium text-muted-foreground cursor-pointer">
+                                    Keep me signed in on this workstation
+                                </Label>
                             </div>
 
-                            <Button
-                                type="submit"
-                                className="mt-4 w-full"
-                                tabIndex={4}
-                                disabled={processing}
-                                data-test="login-button"
-                            >
-                                {processing && <Spinner />}
-                                Log in
-                            </Button>
-                        </div>
+                            {/* Submit Button */}
+                            <div className="pt-2">
+                                <SquircleButton
+                                    variant="gold"
+                                    size="lg"
+                                    type="submit"
+                                    className="w-full justify-center text-sm font-black tracking-wide"
+                                    disabled={processing}
+                                    icon={ArrowRight}
+                                >
+                                    {processing ? (
+                                        <div className="flex items-center gap-2">
+                                            <Spinner />
+                                            <span>Authenticating Persona...</span>
+                                        </div>
+                                    ) : (
+                                        <span>
+                                            {detectedRole ? `Sign In as ${detectedRole.title}` : 'Sign In to FitForge'}
+                                        </span>
+                                    )}
+                                </SquircleButton>
+                            </div>
+                        </form>
 
-                        <div className="text-center text-sm text-muted-foreground">
-                            Don't have an account?{' '}
-                            <TextLink href={register()} tabIndex={5}>
-                                Sign up
-                            </TextLink>
-                        </div>
-                    </>
-                )}
-            </Form>
+                        {/* Passkey option if supported */}
+                        <PasskeyVerify />
 
-            {status && (
-                <div className="mb-4 text-center text-sm font-medium text-green-600">
-                    {status}
+                        {/* Sign up prompt */}
+                        <div className="pt-4 border-t border-border/80 text-center text-xs text-muted-foreground">
+                            Don't have an active gym membership?{' '}
+                            <Link href={register()} className="font-bold text-amber-600 dark:text-amber-400 hover:underline">
+                                Register as New Athlete
+                            </Link>
+                        </div>
+                    </GlassCard>
                 </div>
-            )}
-        </>
+            </main>
+
+            {/* Footer */}
+            <footer className="w-full border-t border-border/60 bg-background/90 py-4 px-6 text-xs text-muted-foreground flex flex-col sm:flex-row items-center justify-between gap-2">
+                <div>
+                    <span className="font-mono font-bold text-foreground">FITFORGE</span> • Multi-Tenant Identity & Access Management
+                </div>
+                <div className="flex items-center gap-4">
+                    <Link href="/kiosk" className="hover:text-foreground">Reception Kiosk</Link>
+                    <Link href="/design-system" className="hover:text-foreground">Design Tokens</Link>
+                    <Link href="/" className="hover:text-foreground">Gym Home</Link>
+                </div>
+            </footer>
+        </div>
     );
 }
-
-Login.layout = {
-    title: 'Log in to your account',
-    description: 'Enter your email and password below to log in',
-};
