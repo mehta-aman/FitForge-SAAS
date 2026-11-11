@@ -66,7 +66,7 @@
 | **PAY-01** | Payment Transaction Ledger | `gym/admin/booking-history.php` | `tblpayment` | `Finance` | `Payment.php`, `dashboard.tsx` (`#finance`) | `payments` | `COMPLETE` | Live payment stream with receipt numbers, amounts, and payment methods. | None. |
 | **PAY-02** | Partial Payment & Dues Allocation | `gym/admin/booking-history-details.php` | `tblpayment`, `tblbooking` | `Finance` | `DashboardController::recordPayment` | `payments`, `bookings.balance_due` | `COMPLETE` | Collects payment, increments `paid_amount`, and updates `balance_due`. | None. |
 | **PAY-03** | Minimum Initial Payment Policy | `gym/admin/settings.php` | `tbl_settings` (`initial_payment_min_percent`) | `Finance`, `Membership` | `MembershipLifecycleService::evaluatePaymentThreshold`, `checkIn` | `gyms.settings`, `bookings` | `COMPLETE` | Rule C enforced at check-in: rejects floor access with HTTP 403 INITIAL_THRESHOLD_UNMET if paid < threshold. | None. Verified in Pest suite. |
-| **PAY-04** | Formal Invoice / Printable Receipt | `gym/admin/receipt.php`, `gym/receipt.php` | `tblpayment`, `tblbooking`, `tbluser` | `Finance` | `dashboard.tsx` (Print Receipt trigger) | `payments`, `bookings` | `PARTIAL` | UI renders printable receipt format; dedicated PDF download route not yet created. | Implement `dompdf` / Blade PDF receipt route. |
+| **PAY-04** | Formal Invoice / Printable Receipt | `gym/admin/receipt.php`, `gym/receipt.php` | `tblpayment`, `tblbooking`, `tbluser` | `Finance` | `ReceiptService.php`, `receipt.blade.php`, `dashboard.tsx`, `receipt.tsx` | `payments`, `bookings` | `COMPLETE` | Server-side Dompdf A4 printable invoice/receipt streaming with Option A security gating and digital hash stamp. | None. Verified in Pest suite. |
 | **PAY-05** | Outstanding Dues Ledger & Collection Report | `gym/admin/report-dues.php` | `tblbooking` | `Finance` | `DashboardController.php`, `dashboard.tsx` | `bookings.balance_due` | `COMPLETE` | Outstanding dues balance tile and dues receivables computed from database. | None. |
 
 ---
@@ -78,7 +78,7 @@
 | **REF-01** | Refund Requests Queue | `gym/admin/refunds.php` | `tbl_refund_requests` | `Finance` | `RefundRequest.php`, `dashboard.tsx` | `refund_requests` | `COMPLETE` | Displays Case ID, requested amount, reason, and status. | None. |
 | **REF-02** | Case-Specific Refund Review Terminal | `gym/admin/booking-history-details.php` | `tbl_refund_requests`, `tblbooking` | `Finance` | `dashboard.tsx` (`#refundActionOpen`) | `refund_requests` | `COMPLETE` | Review terminal opens case modal with approval, rejection, and execute buttons. | None. |
 | **REF-03** | Manager Financial Isolation (Option A) | `gym/admin/include/rbac.php` | Hardcoded boundary | `Core/Security`, `Finance` | `dashboard.tsx` (`canViewGrossFinancials`) | `roles`, `permissions` | `COMPLETE` | Manager view strictly suppresses gross totals, revenue charts, and payment history. | Verified by Pest feature tests. |
-| **REF-04** | Refund Disbursement & Balance Deduction | `gym/admin/refunds.php` | `tbl_refund_requests`, `tblbooking` | `Finance` | `DashboardController::handleRefund` | `refund_requests`, `bookings` | `PARTIAL` | Updates refund status to `processed`; automatic debit from booking refundable balance needed. | Add balance deduction logic in `handleRefund`. |
+| **REF-04** | Refund Disbursement & Balance Deduction | `gym/admin/refunds.php` | `tbl_refund_requests`, `tblbooking` | `Finance` | `FinancialService::processRefund`, `DashboardController::handleRefund` | `refund_requests`, `bookings` | `COMPLETE` | Atomic transaction with row locks, balance debit, mathematical invariant assertion, and owner-only authorization. | None. Verified in Pest suite. |
 
 ---
 
@@ -138,11 +138,11 @@
 
 ---
 
-## Parity Summary by the Numbers (Post-Phase 4 Implementation)
+## Parity Summary by the Numbers (Post-Phase 5 Implementation)
 
 - **Total Cataloged Feature Items:** 43
-- **COMPLETE (Production Ready):** 29 (67.4%) *(+5 advanced in Phase 4: PKG-03, LIF-02, LIF-03, LIF-04, PAY-03)*
-- **PARTIAL (Schema/UI ready, requires service wiring):** 10 (23.3%)
-- **MISSING (Not yet migrated):** 3 (7.0%) *(LIF-04 fully implemented in Phase 4)*
+- **COMPLETE (Production Ready):** 31 (72.1%) *(+2 advanced in Phase 5: PAY-04, REF-04; +5 in Phase 4: PKG-03, LIF-02, LIF-03, LIF-04, PAY-03)*
+- **PARTIAL (Schema/UI ready, requires service wiring):** 8 (18.6%)
+- **MISSING (Not yet migrated):** 3 (7.0%)
 - **DIFFERENT IMPLEMENTATION:** 1 (2.3%) *(ATT-05)*
 - **UNVERIFIED:** 0 (0.0%)

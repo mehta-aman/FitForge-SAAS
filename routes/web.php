@@ -35,11 +35,13 @@ Route::post('api/check-out', [DashboardController::class, 'checkOut'])->name('ap
 Route::middleware(['auth'])->group(function () {
     Route::get('dashboard', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('receipt/{booking}', [DashboardController::class, 'showReceipt'])->name('receipt.show');
+    Route::get('receipt/{booking}/pdf', [DashboardController::class, 'downloadReceiptPdf'])->name('receipt.pdf');
 
     Route::post('api/members', [DashboardController::class, 'storeMember'])->name('api.members.store');
     Route::post('api/payments', [DashboardController::class, 'recordPayment'])->name('api.payments.store');
     Route::post('api/refunds/action', [DashboardController::class, 'handleRefund'])->name('api.refunds.action');
     Route::post('api/refunds/request', [DashboardController::class, 'storeRefundRequest'])->name('api.refunds.request');
+    Route::post('api/refunds/assign', [DashboardController::class, 'assignRefund'])->name('api.refunds.assign');
 
     // Phase 4: Membership Lifecycle Endpoints (Renew, Freeze, Unfreeze, Packages)
     Route::post('api/memberships/renew', [DashboardController::class, 'renewMembership'])->name('api.memberships.renew');

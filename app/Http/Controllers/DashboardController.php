@@ -21,6 +21,9 @@ use App\Models\Payment;
 use App\Models\RefundRequest;
 use App\Models\User;
 use App\Models\Workout;
+use App\Modules\Finance\Exceptions\FinancialException;
+use App\Modules\Finance\Services\FinancialService;
+use App\Modules\Finance\Services\ReceiptService;
 use App\Modules\Membership\Exceptions\MembershipLifecycleException;
 use App\Modules\Membership\Services\MembershipLifecycleService;
 use Illuminate\Http\JsonResponse;
@@ -32,6 +35,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 class DashboardController extends Controller
 {
@@ -41,14 +45,18 @@ class DashboardController extends Controller
     public function index(Request $request): Response
     {
         $gym = Gym::first();
+        $currentUser = auth()->user();
+        $canViewGrossFinancials = in_array($currentUser?->role, ['owner', 'super_admin'], true);
 
-        // 1. KPI Counts
+        // 1. KPI Counts (Option A Shielded: Non-owners cannot inspect revenue or general financial metrics)
         $totalMembers = User::where('role', 'member')->count();
         $activeFloor = Attendance::where('status', 'active_on_floor')->count();
         $totalPackages = Package::count();
-        $revenueMTD = Payment::sum('amount');
-        $outstandingDues = Booking::sum('balance_due');
-        $pendingRefunds = RefundRequest::where('status', 'pending')->count();
+        $revenueMTD = $canViewGrossFinancials ? (float) Payment::whereMonth('payment_date', Carbon::now()->month)->sum('amount') : 0.0;
+        $outstandingDues = $canViewGrossFinancials ? (float) Booking::sum('balance_due') : 0.0;
+        $pendingRefunds = $canViewGrossFinancials 
+            ? RefundRequest::where('status', 'pending')->count() 
+            : ($currentUser?->role === 'manager' ? RefundRequest::where('assigned_to_user_id', $currentUser->id)->where('status', 'pending')->count() : 0);
 
         // Membership Lifecycle Status Counts
         $activeMemberships = Booking::where('status', 'active')->count();
@@ -136,46 +144,91 @@ class DashboardController extends Controller
                 ];
             });
 
-        // 4. Payment Transactions Ledger (with bookingId link for receipts)
-        $payments = Payment::with(['user', 'booking.package'])
-            ->latest('payment_date')
-            ->limit(25)
-            ->get()
-            ->map(function ($p) {
-                return [
-                    'id' => $p->id,
-                    'bookingId' => $p->booking_id,
-                    'receiptNo' => $p->receipt_no,
-                    'memberName' => $p->user?->name ?? 'Member',
-                    'memberCode' => $p->user?->memberProfile?->member_code ?? 'FF-' . $p->user_id,
-                    'plan' => $p->booking?->package?->package_name ?? 'Annual VIP',
-                    'amount' => '₹' . number_format($p->amount, 2),
-                    'method' => $p->payment_method,
-                    'date' => Carbon::parse($p->payment_date)->format('Y-m-d'),
-                    'status' => 'approved',
-                ];
-            });
+        // 4. Payment Transactions Ledger (Option A Protected: Non-owners strictly suppressed)
+        if ($canViewGrossFinancials) {
+            $payments = Payment::with(['user', 'booking.package'])
+                ->latest('payment_date')
+                ->limit(25)
+                ->get()
+                ->map(function ($p) {
+                    return [
+                        'id' => $p->id,
+                        'bookingId' => $p->booking_id,
+                        'receiptNo' => $p->receipt_no,
+                        'memberName' => $p->user?->name ?? 'Member',
+                        'memberCode' => $p->user?->memberProfile?->member_code ?? 'FF-' . $p->user_id,
+                        'plan' => $p->booking?->package?->package_name ?? 'Annual VIP',
+                        'amount' => '₹' . number_format($p->amount, 2),
+                        'method' => $p->payment_method,
+                        'date' => Carbon::parse($p->payment_date)->format('Y-m-d'),
+                        'status' => 'approved',
+                    ];
+                });
+        } elseif ($currentUser && $currentUser->role === 'member') {
+            $payments = Payment::where('user_id', $currentUser->id)
+                ->with(['user', 'booking.package'])
+                ->latest('payment_date')
+                ->limit(25)
+                ->get()
+                ->map(function ($p) {
+                    return [
+                        'id' => $p->id,
+                        'bookingId' => $p->booking_id,
+                        'receiptNo' => $p->receipt_no,
+                        'memberName' => $p->user?->name ?? 'Member',
+                        'memberCode' => $p->user?->memberProfile?->member_code ?? 'FF-' . $p->user_id,
+                        'plan' => $p->booking?->package?->package_name ?? 'Annual VIP',
+                        'amount' => '₹' . number_format($p->amount, 2),
+                        'method' => $p->payment_method,
+                        'date' => Carbon::parse($p->payment_date)->format('Y-m-d'),
+                        'status' => 'approved',
+                    ];
+                });
+        } else {
+            // Managers, Staff, Trainers receive ZERO general payments under Option A
+            $payments = collect([]);
+        }
 
-        // 5. Refund Requests (Option A Review Flow)
-        $refundRequests = RefundRequest::with(['user', 'booking.package', 'requestedBy'])
-            ->latest()
-            ->get()
-            ->map(function ($r) {
-                return [
-                    'id' => $r->id,
-                    'bookingId' => $r->booking_id,
-                    'memberName' => $r->user?->name ?? 'Member',
-                    'memberCode' => $r->user?->memberProfile?->member_code ?? 'FF-' . $r->user_id,
-                    'plan' => $r->booking?->package?->package_name ?? 'Membership Pass',
-                    'requestedAmount' => '₹' . number_format($r->requested_amount, 2),
-                    'rawAmount' => (float) $r->requested_amount,
-                    'requestedBy' => $r->requestedBy?->name ?? 'Front Desk Staff',
-                    'reason' => $r->reason,
-                    'date' => Carbon::parse($r->created_at)->format('Y-m-d'),
-                    'status' => $r->status,
-                    'reviewNote' => $r->review_note,
-                ];
-            });
+        // 5. Refund Requests (Option A Case-Assigned Query Scoping)
+        if ($canViewGrossFinancials) {
+            $refundQuery = RefundRequest::with(['user', 'booking.package', 'requestedBy', 'assignedTo'])->latest();
+        } elseif ($currentUser && $currentUser->role === 'manager') {
+            // Manager sees ONLY explicitly assigned refund cases
+            $refundQuery = RefundRequest::where('assigned_to_user_id', $currentUser->id)
+                ->with(['user', 'booking.package', 'requestedBy', 'assignedTo'])
+                ->latest();
+        } else {
+            $refundQuery = null;
+        }
+
+        $refundRequests = $refundQuery ? $refundQuery->get()->map(function ($r) {
+            return [
+                'id' => $r->id,
+                'bookingId' => $r->booking_id,
+                'memberName' => $r->user?->name ?? 'Member',
+                'memberCode' => $r->user?->memberProfile?->member_code ?? 'FF-' . $r->user_id,
+                'plan' => $r->booking?->package?->package_name ?? 'Membership Pass',
+                'requestedAmount' => '₹' . number_format($r->requested_amount, 2),
+                'rawAmount' => (float) $r->requested_amount,
+                'requestedBy' => $r->requestedBy?->name ?? 'Front Desk Staff',
+                'assignedTo' => $r->assignedTo?->name ?? 'Unassigned',
+                'assignedToUserId' => $r->assigned_to_user_id,
+                'reason' => $r->reason,
+                'date' => Carbon::parse($r->created_at)->format('Y-m-d'),
+                'status' => $r->status,
+                'reviewNote' => $r->review_note,
+            ];
+        }) : collect([]);
+
+        // Owner Financial Reconciliation Audit
+        $financialService = app(FinancialService::class);
+        $reconciliation = ($canViewGrossFinancials && $gym) 
+            ? $financialService->reconcileGym($gym) 
+            : null;
+
+        $managers = $canViewGrossFinancials 
+            ? User::where('role', 'manager')->get(['id', 'name', 'email'])->toArray() 
+            : [];
 
         // 6. Packages
         $packages = Package::where('status', 'active')->get();
@@ -247,6 +300,9 @@ class DashboardController extends Controller
                 'exercises' => $exercises,
                 'lostAndFound' => $lostAndFound,
                 'measurements' => $measurements,
+                'reconciliation' => $reconciliation,
+                'managers' => $managers,
+                'canViewGrossFinancials' => $canViewGrossFinancials,
             ],
         ]);
     }
@@ -443,104 +499,17 @@ class DashboardController extends Controller
 
     /**
      * Official Itemized Receipt View (Parity with receipt.php).
-     * Option A Authorization: Owner, SuperAdmin, or owning Member.
+     * Option A Authorization: Owner, SuperAdmin, Owning Member, or Assigned Refund Manager.
      */
-    public function showReceipt(int $bookingId, Request $request): Response|JsonResponse
+    public function showReceipt(int $bookingId, Request $request, ReceiptService $receiptService): Response|JsonResponse
     {
-        $booking = Booking::with(['package.category', 'user.memberProfile', 'gym', 'payments.recordedBy', 'refundRequests'])
-            ->findOrFail($bookingId);
+        $booking = Booking::findOrFail($bookingId);
 
-        $currentUser = auth()->user();
+        // Strict Option A Access Enforcement
+        $receiptService->authorizeReceiptAccess($request->user(), $booking);
 
-        // Option A Access Guard
-        $isOwner = in_array($currentUser?->role, ['owner', 'super_admin'], true);
-        $isOwningMember = $currentUser && ($currentUser->id === $booking->user_id);
-
-        if (!$isOwner && !$isOwningMember) {
-            abort(403, 'Access Restricted: You do not possess authorization to inspect financial receipts.');
-        }
-
-        $payId = $request->query('pay');
-        $activePayment = $payId ? $booking->payments->firstWhere('id', (int) $payId) : null;
-
-        $totalPaid = (float) $booking->payments->sum('amount');
-        $totalRefunded = (float) $booking->refundRequests->whereIn('status', ['approved', 'processed'])->sum('requested_amount');
-        $netPaid = max(0, $totalPaid - $totalRefunded);
-
-        $receiptNo = $activePayment 
-            ? $activePayment->receipt_no 
-            : ($booking->payments->last()?->receipt_no ?? 'REC-' . str_pad((string) $booking->id, 5, '0', STR_PAD_LEFT));
-
-        $receiptData = [
-            'receiptNo' => $receiptNo,
-            'receiptDate' => $activePayment ? Carbon::parse($activePayment->payment_date)->format('d M Y, h:i A') : Carbon::parse($booking->created_at)->format('d M Y, h:i A'),
-            'paymentMethod' => $activePayment ? $activePayment->payment_method : ($booking->payments->last()?->payment_method ?? 'Cash'),
-            'gym' => [
-                'name' => $booking->gym?->name ?? 'FitForge Gym',
-                'legalName' => 'FitForge Fitness Technologies Private Limited',
-                'address' => $booking->gym?->address ?? 'Mangalwad Square, Chittorgarh Road, Rajasthan, India',
-                'phone' => $booking->gym?->phone ?? '+91 9983665673',
-                'email' => $booking->gym?->email ?? 'contact@fitforge.local',
-                'gstin' => '08AAAAF9983K1Z5',
-                'pan' => 'AAAAF9983K',
-                'taxInvoice' => 'FITFORGE-INV-' . str_pad((string) $booking->id, 5, '0', STR_PAD_LEFT),
-            ],
-            'member' => [
-                'id' => $booking->user->id,
-                'name' => $booking->user->name,
-                'code' => $booking->user->memberProfile?->member_code ?? 'FF-' . $booking->user->id,
-                'email' => $booking->user->email,
-                'phone' => $booking->user->phone ?? '+91 9800000000',
-                'city' => 'Rajasthan',
-                'gender' => ucfirst($booking->user->memberProfile?->gender ?? 'Member'),
-            ],
-            'booking' => [
-                'id' => $booking->id,
-                'bookingNumber' => $booking->booking_number,
-                'startDate' => Carbon::parse($booking->start_date)->format('d M Y'),
-                'expireDate' => Carbon::parse($booking->expire_date)->format('d M Y'),
-                'status' => $booking->status,
-                'paymentStatus' => $booking->payment_status,
-            ],
-            'package' => [
-                'id' => $booking->package->id,
-                'name' => $booking->package->package_name,
-                'type' => $booking->package->package_type,
-                'durationDays' => $booking->package->duration_days,
-                'category' => $booking->package->category?->category_name ?? 'Gym Pass',
-                'description' => $booking->package->description ?? 'Full gym floor access, cardio deck, free weights & locker rooms.',
-                'basePrice' => (float) $booking->package->price,
-                'registrationFee' => 0.0,
-                'discount' => 0.0,
-                'netTotal' => (float) $booking->total_amount,
-            ],
-            'financials' => [
-                'totalAmount' => (float) $booking->total_amount,
-                'totalPaid' => $totalPaid,
-                'totalRefunded' => $totalRefunded,
-                'netPaid' => $netPaid,
-                'balanceDue' => (float) $booking->balance_due,
-                'amountForThisReceipt' => $activePayment ? (float) $activePayment->amount : $netPaid,
-            ],
-            'payments' => $booking->payments->map(fn ($p) => [
-                'id' => $p->id,
-                'receiptNo' => $p->receipt_no,
-                'amount' => (float) $p->amount,
-                'method' => $p->payment_method,
-                'date' => Carbon::parse($p->payment_date)->format('d M Y, h:i A'),
-                'note' => $p->note,
-                'recordedBy' => $p->recordedBy?->name ?? 'Front Desk Staff',
-            ]),
-            'refunds' => $booking->refundRequests->map(fn ($r) => [
-                'id' => $r->id,
-                'amount' => (float) $r->requested_amount,
-                'reason' => $r->reason,
-                'status' => $r->status,
-                'date' => Carbon::parse($r->created_at)->format('d M Y'),
-            ]),
-            'notes' => 'Thank you for training with FitForge! Please present this digital receipt or barcode upon entry.',
-            'refundPolicy' => 'All fees and membership passes are non-refundable once activated, unless authorized by executive management under Option A.',
-        ];
+        $payId = $request->query('pay') ? (int) $request->query('pay') : null;
+        $receiptData = $receiptService->compileReceiptData($booking, $payId);
 
         if ($request->wantsJson()) {
             return response()->json($receiptData);
@@ -549,6 +518,25 @@ class DashboardController extends Controller
         return Inertia::render('receipt', [
             'receipt' => $receiptData,
         ]);
+    }
+
+    /**
+     * Server-side PDF Invoice and Receipt Generator & Downloader.
+     * Option A Authorization: Strictly Owner, Owning Member, or Assigned Refund Manager.
+     */
+    public function downloadReceiptPdf(int $bookingId, Request $request, ReceiptService $receiptService): SymfonyResponse
+    {
+        $booking = Booking::findOrFail($bookingId);
+
+        // Strict Option A Access Enforcement
+        $receiptService->authorizeReceiptAccess($request->user(), $booking);
+
+        $payId = $request->query('pay') ? (int) $request->query('pay') : null;
+        $pdf = $receiptService->generateReceiptPdf($booking, $payId);
+
+        $filename = "fitforge-receipt-{$booking->booking_number}.pdf";
+
+        return $pdf->download($filename);
     }
 
     /**
@@ -640,14 +628,19 @@ class DashboardController extends Controller
 
     /**
      * Register a new member with profile and initial package booking.
+     * Supports Rule C Partial Initial Deposits (OBS-02).
      */
-    public function storeMember(Request $request): RedirectResponse
-    {
+    public function storeMember(
+        Request $request,
+        MembershipLifecycleService $lifecycleService
+    ): RedirectResponse {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|email|unique:users,email',
             'phone' => 'required|string|max:30',
             'package_id' => 'required|exists:packages,id',
+            'paid_amount' => 'nullable|numeric|min:0',
+            'payment_method' => 'nullable|string|in:Cash,Card,UPI,Bank Transfer,Online',
             'gender' => 'nullable|string',
             'height' => 'nullable|string',
             'weight' => 'nullable|string',
@@ -656,10 +649,28 @@ class DashboardController extends Controller
             'medical_notes' => 'nullable|string',
         ]);
 
-        $gym = Gym::first();
         $package = Package::findOrFail($validated['package_id']);
+        $gym = Gym::find($package->gym_id) ?? Gym::first();
 
-        DB::transaction(function () use ($validated, $gym, $package) {
+        $totalAmount = (float) $package->price;
+        $paidAmount = isset($validated['paid_amount']) ? round((float) $validated['paid_amount'], 2) : $totalAmount;
+        $paymentMethod = $validated['payment_method'] ?? 'Cash';
+
+        // Evaluate Rule C initial payment policy
+        $threshold = $lifecycleService->evaluatePaymentThreshold($package, $paidAmount, $gym);
+
+        // Reject if deposit is below required minimum threshold
+        if (!$threshold['eligible'] && $paidAmount < $threshold['required_initial']) {
+            return redirect()->back()->withErrors([
+                'paid_amount' => $threshold['message'],
+            ])->with('error', $threshold['message']);
+        }
+
+        $balanceDue = max(0.0, round($totalAmount - $paidAmount, 2));
+        $paymentStatus = ($balanceDue <= 0.0) ? 'full' : ($paidAmount > 0.0 ? 'partial' : 'unpaid');
+        $status = $threshold['eligible'] ? 'active' : 'pending';
+
+        DB::transaction(function () use ($validated, $gym, $package, $totalAmount, $paidAmount, $balanceDue, $paymentStatus, $status, $paymentMethod) {
             $user = User::create([
                 'name' => $validated['name'],
                 'email' => $validated['email'],
@@ -695,66 +706,84 @@ class DashboardController extends Controller
                 'updated_at' => Carbon::now(),
             ]);
 
-            Booking::create([
+            $booking = Booking::create([
                 'gym_id' => $gym->id,
                 'user_id' => $user->id,
                 'package_id' => $package->id,
                 'booking_number' => 'BK-' . strtoupper(Str::random(8)),
-                'status' => 'active',
+                'status' => $status,
                 'start_date' => Carbon::now()->format('Y-m-d'),
                 'expire_date' => Carbon::now()->addDays($package->duration_days)->format('Y-m-d'),
-                'total_amount' => $package->price,
-                'paid_amount' => $package->price,
-                'balance_due' => 0.00,
-                'payment_status' => 'full',
+                'total_amount' => $totalAmount,
+                'paid_amount' => $paidAmount,
+                'balance_due' => $balanceDue,
+                'payment_status' => $paymentStatus,
+                'notes' => "Initial enrollment with deposit ₹" . number_format($paidAmount, 2) . ($balanceDue > 0 ? " (Remaining balance due: ₹" . number_format($balanceDue, 2) . ")" : " (Fully Paid)"),
+            ]);
+
+            if ($paidAmount > 0.0) {
+                Payment::create([
+                    'gym_id' => $gym->id,
+                    'booking_id' => $booking->id,
+                    'user_id' => $user->id,
+                    'receipt_no' => 'REC-' . strtoupper(Str::random(8)),
+                    'amount' => $paidAmount,
+                    'payment_method' => $paymentMethod,
+                    'payment_date' => Carbon::now(),
+                    'note' => "Initial enrollment deposit for {$package->package_name}.",
+                    'recorded_by_user_id' => auth()->id() ?? 1,
+                ]);
+            }
+
+            AuditLog::create([
+                'gym_id' => $gym->id,
+                'user_id' => auth()->id() ?? $user->id,
+                'action' => 'member.enrolled',
+                'entity_type' => User::class,
+                'entity_id' => $user->id,
+                'old_values' => null,
+                'new_values' => [
+                    'member_code' => $memberCode,
+                    'package_id' => $package->id,
+                    'total_amount' => $totalAmount,
+                    'paid_amount' => $paidAmount,
+                    'balance_due' => $balanceDue,
+                    'status' => $status,
+                ],
+                'ip_address' => request()->ip() ?? '127.0.0.1',
+                'user_agent' => request()->userAgent() ?? 'FitForge System',
+                'created_at' => Carbon::now(),
             ]);
         });
 
-        return redirect()->route('dashboard')->with('success', 'New member enrolled successfully!');
+        $msg = $balanceDue > 0 
+            ? "New athlete enrolled with initial deposit of ₹" . number_format($paidAmount, 2) . "! Remaining balance: ₹" . number_format($balanceDue, 2) . "."
+            : "New member enrolled successfully with full payment!";
+
+        return redirect()->route('dashboard')->with('success', $msg);
     }
 
     /**
      * Record an installment or full payment.
+     * Enforces duplicate defense, pessimistic locking, and invariant checks.
      */
-    public function recordPayment(Request $request): RedirectResponse
+    public function recordPayment(Request $request, FinancialService $financialService): RedirectResponse
     {
         $validated = $request->validate([
             'booking_id' => 'required|exists:bookings,id',
             'amount' => 'required|numeric|min:1',
-            'payment_method' => 'required|in:Cash,Card,UPI,Bank Transfer',
-            'note' => 'nullable|string',
+            'payment_method' => 'required|in:Cash,Card,UPI,Bank Transfer,Online',
+            'note' => 'nullable|string|max:500',
         ]);
 
         $booking = Booking::findOrFail($validated['booking_id']);
-        $gym = Gym::first();
 
-        DB::transaction(function () use ($validated, $booking, $gym) {
-            $receiptNo = 'REC-' . strtoupper(Str::random(8));
-
-            Payment::create([
-                'gym_id' => $gym->id,
-                'booking_id' => $booking->id,
-                'user_id' => $booking->user_id,
-                'receipt_no' => $receiptNo,
-                'amount' => $validated['amount'],
-                'payment_method' => $validated['payment_method'],
-                'payment_date' => Carbon::now(),
-                'note' => $validated['note'] ?? 'Installment payment recorded at counter.',
-                'recorded_by_user_id' => auth()->id() ?? 1,
-            ]);
-
-            $newPaid = $booking->paid_amount + $validated['amount'];
-            $newBalance = max(0, $booking->total_amount - $newPaid);
-            $paymentStatus = $newBalance <= 0 ? 'full' : 'partial';
-
-            $booking->update([
-                'paid_amount' => $newPaid,
-                'balance_due' => $newBalance,
-                'payment_status' => $paymentStatus,
-            ]);
-        });
-
-        return redirect()->route('dashboard')->with('success', 'Payment logged and balance updated.');
+        try {
+            $payment = $financialService->recordPayment($booking, $validated, auth()->user());
+            return redirect()->route('dashboard')->with('success', "Payment of ₹" . number_format($payment->amount, 2) . " logged successfully. Receipt: {$payment->receipt_no}.");
+        } catch (FinancialException $e) {
+            return redirect()->back()->with('error', $e->getMessage());
+        }
     }
 
     /**
@@ -766,6 +795,7 @@ class DashboardController extends Controller
             'booking_id' => 'required|exists:bookings,id',
             'requested_amount' => 'required|numeric|min:1',
             'reason' => 'required|string|max:1000',
+            'assigned_to_user_id' => 'nullable|exists:users,id',
         ]);
 
         $booking = Booking::findOrFail($validated['booking_id']);
@@ -776,7 +806,7 @@ class DashboardController extends Controller
 
         $gym = Gym::first();
 
-        RefundRequest::create([
+        $refund = RefundRequest::create([
             'gym_id' => $gym->id,
             'booking_id' => $booking->id,
             'user_id' => $booking->user_id,
@@ -784,17 +814,77 @@ class DashboardController extends Controller
             'refundable_balance' => max(0, $booking->paid_amount - $validated['requested_amount']),
             'reason' => $validated['reason'],
             'requested_by_user_id' => auth()->id() ?? 1,
+            'assigned_to_user_id' => $validated['assigned_to_user_id'] ?? null,
             'status' => 'pending',
+        ]);
+
+        AuditLog::create([
+            'gym_id' => $gym->id,
+            'user_id' => auth()->id() ?? 1,
+            'action' => 'refund.requested',
+            'entity_type' => RefundRequest::class,
+            'entity_id' => $refund->id,
+            'old_values' => null,
+            'new_values' => [
+                'booking_id' => $booking->id,
+                'requested_amount' => $validated['requested_amount'],
+                'reason' => $validated['reason'],
+                'assigned_to_user_id' => $validated['assigned_to_user_id'] ?? null,
+            ],
+            'ip_address' => request()->ip() ?? '127.0.0.1',
+            'user_agent' => request()->userAgent() ?? 'FitForge System',
+            'created_at' => Carbon::now(),
         ]);
 
         return redirect()->back()->with('success', 'Refund case submitted. Awaiting Owner authorization (Option A).');
     }
 
     /**
+     * Assign a refund request case to a specific manager.
+     * Option A Rule: Owner/SuperAdmin only.
+     */
+    public function assignRefund(Request $request): RedirectResponse
+    {
+        if (!in_array(auth()->user()?->role, ['owner', 'super_admin'], true)) {
+            abort(403, 'Access Restricted: Only executive owners possess authority to assign refund cases to managers.');
+        }
+
+        $validated = $request->validate([
+            'refund_id' => 'required|exists:refund_requests,id',
+            'assigned_to_user_id' => 'required|exists:users,id',
+        ]);
+
+        $refund = RefundRequest::findOrFail($validated['refund_id']);
+        $manager = User::where('id', $validated['assigned_to_user_id'])->where('role', 'manager')->firstOrFail();
+
+        $refund->update([
+            'assigned_to_user_id' => $manager->id,
+        ]);
+
+        AuditLog::create([
+            'gym_id' => $refund->gym_id,
+            'user_id' => auth()->id(),
+            'action' => 'refund.assigned',
+            'entity_type' => RefundRequest::class,
+            'entity_id' => $refund->id,
+            'old_values' => ['assigned_to_user_id' => $refund->getOriginal('assigned_to_user_id')],
+            'new_values' => [
+                'assigned_to_user_id' => $manager->id,
+                'manager_name' => $manager->name,
+            ],
+            'ip_address' => request()->ip() ?? '127.0.0.1',
+            'user_agent' => request()->userAgent() ?? 'FitForge System',
+            'created_at' => Carbon::now(),
+        ]);
+
+        return redirect()->back()->with('success', "Refund case #{$refund->id} assigned to Manager {$manager->name}.");
+    }
+
+    /**
      * Handle refund authorization under Option A rules.
      * Restricts execution to Owner / SuperAdmin and automatically adjusts booking dues & audit logs.
      */
-    public function handleRefund(Request $request): RedirectResponse
+    public function handleRefund(Request $request, FinancialService $financialService): RedirectResponse
     {
         if (!in_array(auth()->user()?->role, ['owner', 'super_admin'], true)) {
             abort(403, 'Access Restricted: Only executive owners possess authority to authorize or execute refund cases.');
@@ -803,63 +893,23 @@ class DashboardController extends Controller
         $validated = $request->validate([
             'refund_id' => 'required|exists:refund_requests,id',
             'action' => 'required|in:approve,reject,process',
-            'review_note' => 'nullable|string',
+            'review_note' => 'nullable|string|max:1000',
         ]);
 
         $refund = RefundRequest::with('booking')->findOrFail($validated['refund_id']);
-        $booking = $refund->booking;
 
-        DB::transaction(function () use ($validated, $refund, $booking) {
-            $status = match ($validated['action']) {
-                'approve' => 'approved',
-                'reject' => 'rejected',
-                'process' => 'processed',
-            };
+        try {
+            $result = $financialService->processRefund(
+                $refund,
+                $validated['action'],
+                $validated['review_note'] ?? null,
+                auth()->user()
+            );
 
-            $refund->update([
-                'status' => $status,
-                'review_note' => $validated['review_note'] ?? $refund->review_note,
-                'assigned_to_user_id' => auth()->id(),
-                'processed_at' => in_array($status, ['approved', 'processed'], true) ? Carbon::now() : null,
-            ]);
-
-            // Adjust booking ledger when approved or processed
-            if (in_array($status, ['approved', 'processed'], true) && $booking) {
-                $newPaid = max(0, $booking->paid_amount - $refund->requested_amount);
-                $newBalance = max(0, $booking->total_amount - $newPaid);
-                $paymentStatus = $newBalance <= 0 ? 'full' : ($newPaid > 0 ? 'partial' : 'unpaid');
-
-                $booking->update([
-                    'paid_amount' => $newPaid,
-                    'balance_due' => $newBalance,
-                    'payment_status' => $paymentStatus,
-                ]);
-
-                // Create audit log entry
-                AuditLog::create([
-                    'gym_id' => $refund->gym_id,
-                    'user_id' => auth()->id(),
-                    'action' => 'refund.authorized',
-                    'entity_type' => RefundRequest::class,
-                    'entity_id' => $refund->id,
-                    'old_values' => [
-                        'paid_amount' => $booking->paid_amount + $refund->requested_amount,
-                        'balance_due' => max(0, $booking->total_amount - ($booking->paid_amount + $refund->requested_amount)),
-                    ],
-                    'new_values' => [
-                        'refund_id' => $refund->id,
-                        'booking_id' => $booking->id,
-                        'amount' => $refund->requested_amount,
-                        'new_paid' => $newPaid,
-                        'new_balance' => $newBalance,
-                        'authorized_by' => auth()->user()?->name,
-                    ],
-                    'created_at' => Carbon::now(),
-                ]);
-            }
-        });
-
-        return redirect()->back()->with('success', "Refund case updated to {$validated['action']}. Ledger adjusted.");
+            return redirect()->back()->with('success', "Refund case updated to {$validated['action']}. Ledger adjusted.");
+        } catch (FinancialException $e) {
+            return redirect()->back()->with('error', $e->getMessage());
+        }
     }
 
     /**

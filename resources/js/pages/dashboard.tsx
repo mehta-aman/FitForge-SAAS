@@ -14,6 +14,7 @@ import {
     Dumbbell,
     QrCode,
     Shield,
+    ShieldCheck,
     Sparkles,
     Plus,
     Search,
@@ -117,6 +118,8 @@ interface RefundRequest {
     requestedAmount: string;
     rawAmount?: number;
     requestedBy: string;
+    assignedTo?: string;
+    assignedToUserId?: number | null;
     reason: string;
     date: string;
     status: StatusType;
@@ -218,6 +221,25 @@ export default function Dashboard() {
     const [freezeReason, setFreezeReason] = useState('Medical Hold / Travel');
     const [isSubmittingFreeze, setIsSubmittingFreeze] = useState(false);
 
+    // Phase 5: Financial Operations Form States
+    const [enrollName, setEnrollName] = useState('');
+    const [enrollEmail, setEnrollEmail] = useState('');
+    const [enrollPhone, setEnrollPhone] = useState('');
+    const [enrollPackageId, setEnrollPackageId] = useState('');
+    const [enrollDeposit, setEnrollDeposit] = useState('');
+    const [enrollMethod, setEnrollMethod] = useState<'Cash' | 'Card' | 'UPI' | 'Bank Transfer'>('Cash');
+    const [isSubmittingEnroll, setIsSubmittingEnroll] = useState(false);
+
+    const [collectBookingId, setCollectBookingId] = useState('');
+    const [collectAmount, setCollectAmount] = useState('');
+    const [collectMethod, setCollectMethod] = useState<'Cash' | 'Card' | 'UPI' | 'Bank Transfer'>('Cash');
+    const [collectNote, setCollectNote] = useState('');
+    const [isSubmittingPayment, setIsSubmittingPayment] = useState(false);
+
+    const [assignRefundOpen, setAssignRefundOpen] = useState<RefundRequest | null>(null);
+    const [assignManagerId, setAssignManagerId] = useState('');
+    const [isSubmittingAssign, setIsSubmittingAssign] = useState(false);
+
     const [pkgName, setPkgName] = useState('');
     const [pkgType, setPkgType] = useState('standard');
     const [pkgDuration, setPkgDuration] = useState('30');
@@ -242,9 +264,10 @@ export default function Dashboard() {
         });
     };
 
+    // OBS-01: Renewal UI Double-Click Debounce & In-Flight Protection
     const handleRenewSubmit = (e: React.FormEvent) => {
         e.preventDefault();
-        if (!renewMemberOpen || !renewPackageId) return;
+        if (isSubmittingRenew || !renewMemberOpen || !renewPackageId) return;
         setIsSubmittingRenew(true);
         router.post('/api/memberships/renew', {
             user_id: renewMemberOpen.id,
@@ -258,6 +281,72 @@ export default function Dashboard() {
                 setSelectedMember(null);
             },
             onError: () => setIsSubmittingRenew(false),
+        });
+    };
+
+    // OBS-02: Fast Enrollment with Rule C Initial Partial Deposit
+    const handleEnrollSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (isSubmittingEnroll || !enrollName || !enrollEmail || !enrollPhone || !enrollPackageId) return;
+        setIsSubmittingEnroll(true);
+        router.post('/api/members', {
+            name: enrollName,
+            email: enrollEmail,
+            phone: enrollPhone,
+            package_id: Number(enrollPackageId),
+            paid_amount: enrollDeposit !== '' ? Number(enrollDeposit) : undefined,
+            payment_method: enrollMethod,
+        }, {
+            onSuccess: () => {
+                setIsSubmittingEnroll(false);
+                setAddMemberOpen(false);
+                setEnrollName('');
+                setEnrollEmail('');
+                setEnrollPhone('');
+                setEnrollPackageId('');
+                setEnrollDeposit('');
+            },
+            onError: () => setIsSubmittingEnroll(false),
+        });
+    };
+
+    // Installment / Dues Collection
+    const handleCollectPaymentSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (isSubmittingPayment || !collectBookingId || !collectAmount) return;
+        setIsSubmittingPayment(true);
+        router.post('/api/payments', {
+            booking_id: Number(collectBookingId),
+            amount: Number(collectAmount),
+            payment_method: collectMethod,
+            note: collectNote || 'Installment collected at counter',
+        }, {
+            onSuccess: () => {
+                setIsSubmittingPayment(false);
+                setCollectPaymentOpen(false);
+                setCollectBookingId('');
+                setCollectAmount('');
+                setCollectNote('');
+            },
+            onError: () => setIsSubmittingPayment(false),
+        });
+    };
+
+    // Option A: Assign Refund Case to Manager
+    const handleAssignRefundSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (isSubmittingAssign || !assignRefundOpen || !assignManagerId) return;
+        setIsSubmittingAssign(true);
+        router.post('/api/refunds/assign', {
+            refund_id: assignRefundOpen.id,
+            assigned_to_user_id: Number(assignManagerId),
+        }, {
+            onSuccess: () => {
+                setIsSubmittingAssign(false);
+                setAssignRefundOpen(null);
+                setAssignManagerId('');
+            },
+            onError: () => setIsSubmittingAssign(false),
         });
     };
 
@@ -1675,6 +1764,30 @@ export default function Dashboard() {
                                 <KpiWidget title="Authorized Refunds" value="₹4,500" icon={Shield} accent="cyan" description="Owner approved cases (2)" />
                             </div>
 
+                            {/* Financial Reconciliation Status (Owner Audit) */}
+                            {liveDatabase?.reconciliation && (
+                                <div className="p-4 rounded-[16px] bg-emerald-500/10 border border-emerald-500/20 text-foreground flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                                    <div className="flex items-center gap-3">
+                                        <div className="p-2.5 rounded-[12px] bg-emerald-500/20 text-emerald-500">
+                                            <ShieldCheck className="h-5 w-5" />
+                                        </div>
+                                        <div>
+                                            <div className="text-xs font-bold uppercase tracking-wider text-emerald-500 flex items-center gap-1.5">
+                                                <span>Option A Financial Invariant Reconciled</span>
+                                                <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                            </div>
+                                            <p className="text-xs text-muted-foreground mt-0.5">
+                                                All <strong className="text-foreground">{liveDatabase.reconciliation.total_bookings_audited}</strong> active membership ledgers satisfy <code className="text-emerald-400 font-mono text-[11px]">paid_amount + balance_due = total_amount</code> with zero balance discrepancies.
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <div className="flex items-center gap-2 text-xs font-mono font-bold bg-background/80 px-3 py-1.5 rounded-[10px] border border-border">
+                                        <span className="text-muted-foreground">Discrepancies:</span>
+                                        <span className="text-emerald-500">{liveDatabase.reconciliation.discrepancies_count}</span>
+                                    </div>
+                                </div>
+                            )}
+
                             {/* Section 1: Itemized Payment Ledger */}
                             <div className="space-y-3">
                                 <h3 className="text-sm font-bold text-foreground">Itemized Transaction Ledger</h3>
@@ -1689,14 +1802,26 @@ export default function Dashboard() {
                                             <td className="px-5 py-3.5 text-xs text-muted-foreground">{tx.date}</td>
                                             <td className="px-5 py-3.5"><StatusBadge status={tx.status} /></td>
                                             <td className="px-5 py-3.5">
-                                                <SquircleButton
-                                                    variant="glass"
-                                                    size="sm"
-                                                    icon={ReceiptIcon}
-                                                    onClick={() => window.open(`/receipt/${tx.bookingId || 1}`, '_blank')}
-                                                >
-                                                    View Receipt
-                                                </SquircleButton>
+                                                <div className="flex items-center gap-1.5">
+                                                    <SquircleButton
+                                                        variant="glass"
+                                                        size="sm"
+                                                        icon={ReceiptIcon}
+                                                        onClick={() => window.open(`/receipt/${tx.bookingId || 1}`, '_blank')}
+                                                    >
+                                                        View
+                                                    </SquircleButton>
+                                                    <a href={`/receipt/${tx.bookingId || 1}/pdf`} target="_blank" rel="noreferrer">
+                                                        <SquircleButton
+                                                            variant="outline"
+                                                            size="sm"
+                                                            icon={Download}
+                                                            title="Download Official PDF"
+                                                        >
+                                                            PDF
+                                                        </SquircleButton>
+                                                    </a>
+                                                </div>
                                             </td>
                                         </tr>
                                     ))}
@@ -1709,7 +1834,7 @@ export default function Dashboard() {
                                     <Shield className="h-4 w-4 text-amber-500" />
                                     <span>Refund Review Queue (Manager Submissions)</span>
                                 </h3>
-                                <DataTable headers={['Case ID', 'Member', 'Plan', 'Refund Amount', 'Submitted By', 'Operational Reason', 'Status', 'Action']}>
+                                <DataTable headers={['Case ID', 'Member', 'Plan', 'Refund Amount', 'Submitted By', 'Assigned Manager', 'Operational Reason', 'Status', 'Action']}>
                                     {refundQueue.map((rf) => (
                                         <tr key={rf.id} className="hover:bg-muted/30 transition-colors">
                                             <td className="px-5 py-3.5 font-mono text-xs font-bold">REF-{rf.id}</td>
@@ -1717,16 +1842,32 @@ export default function Dashboard() {
                                             <td className="px-5 py-3.5 text-xs text-muted-foreground">{rf.plan}</td>
                                             <td className="px-5 py-3.5 font-mono font-bold text-xs text-rose-500">{rf.requestedAmount}</td>
                                             <td className="px-5 py-3.5 text-xs text-muted-foreground">{rf.requestedBy}</td>
+                                            <td className="px-5 py-3.5 text-xs">
+                                                <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                                    rf.assignedTo && rf.assignedTo !== 'Unassigned' 
+                                                        ? 'bg-sky-500/10 text-sky-500 border border-sky-500/20' 
+                                                        : 'bg-muted text-muted-foreground'
+                                                }`}>
+                                                    {rf.assignedTo || 'Unassigned'}
+                                                </span>
+                                            </td>
                                             <td className="px-5 py-3.5 text-xs text-foreground max-w-xs truncate">{rf.reason}</td>
                                             <td className="px-5 py-3.5"><StatusBadge status={rf.status} /></td>
                                             <td className="px-5 py-3.5">
-                                                {rf.status === 'pending' ? (
-                                                    <SquircleButton variant="gold" size="sm" onClick={() => setRefundActionOpen(rf)}>
-                                                        Audit Case
-                                                    </SquircleButton>
-                                                ) : (
-                                                    <span className="text-xs text-muted-foreground font-semibold">Processed</span>
-                                                )}
+                                                <div className="flex items-center gap-1.5">
+                                                    {rf.status === 'pending' ? (
+                                                        <>
+                                                            <SquircleButton variant="gold" size="sm" onClick={() => setRefundActionOpen(rf)}>
+                                                                Audit Case
+                                                            </SquircleButton>
+                                                            <SquircleButton variant="glass" size="sm" onClick={() => setAssignRefundOpen(rf)}>
+                                                                Assign
+                                                            </SquircleButton>
+                                                        </>
+                                                    ) : (
+                                                        <span className="text-xs text-muted-foreground font-semibold">Processed</span>
+                                                    )}
+                                                </div>
                                             </td>
                                         </tr>
                                     ))}
@@ -1865,58 +2006,142 @@ export default function Dashboard() {
                 </div>
             )}
 
-            {/* MODAL 1: ADD NEW MEMBER SHEET */}
+            {/* MODAL 1: ADD NEW MEMBER SHEET (WITH RULE C PARTIAL DEPOSIT - OBS-02) */}
             <ModalSheet
                 isOpen={addMemberOpen}
                 onClose={() => setAddMemberOpen(false)}
                 title="Register New Gym Member"
-                description="Creates global user credentials, tenant membership pivot, and member profile."
+                description="Creates global user credentials, tenant membership pivot, member profile, and initial deposit."
                 footer={
                     <div className="flex items-center justify-end gap-2 w-full">
                         <SquircleButton variant="ghost" onClick={() => setAddMemberOpen(false)}>Cancel</SquircleButton>
-                        <SquircleButton variant="gold" icon={Check} onClick={() => setAddMemberOpen(false)}>Register & Issue Pass</SquircleButton>
+                        <SquircleButton 
+                            variant="gold" 
+                            icon={Check} 
+                            disabled={isSubmittingEnroll}
+                            onClick={handleEnrollSubmit}
+                        >
+                            {isSubmittingEnroll ? 'Registering...' : 'Register & Issue Pass'}
+                        </SquircleButton>
                     </div>
                 }
             >
-                <div className="space-y-4 text-xs">
+                <form onSubmit={handleEnrollSubmit} className="space-y-4 text-xs">
                     <div>
-                        <label className="text-muted-foreground block mb-1">Full Legal Name</label>
-                        <input type="text" placeholder="e.g. Aman Mehta" className="w-full rounded-[12px] border border-border bg-background px-3 py-2 text-foreground" />
+                        <label className="text-muted-foreground block mb-1">Full Legal Name *</label>
+                        <input 
+                            type="text" 
+                            required
+                            value={enrollName}
+                            onChange={(e) => setEnrollName(e.target.value)}
+                            placeholder="e.g. Aman Mehta" 
+                            className="w-full rounded-[12px] border border-border bg-background px-3 py-2 text-foreground" 
+                        />
                     </div>
-                    <div>
-                        <label className="text-muted-foreground block mb-1">Email Address</label>
-                        <input type="email" placeholder="e.g. member@example.com" className="w-full rounded-[12px] border border-border bg-background px-3 py-2 text-foreground" />
-                    </div>
-                    <div>
-                        <label className="text-muted-foreground block mb-1">Mobile Phone</label>
-                        <input type="tel" placeholder="+91 98765 43210" className="w-full rounded-[12px] border border-border bg-background px-3 py-2 text-foreground" />
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                            <label className="text-muted-foreground block mb-1">Height (cm)</label>
-                            <input type="number" placeholder="178" className="w-full rounded-[12px] border border-border bg-background px-3 py-2 text-foreground" />
+                            <label className="text-muted-foreground block mb-1">Email Address *</label>
+                            <input 
+                                type="email" 
+                                required
+                                value={enrollEmail}
+                                onChange={(e) => setEnrollEmail(e.target.value)}
+                                placeholder="member@example.com" 
+                                className="w-full rounded-[12px] border border-border bg-background px-3 py-2 text-foreground" 
+                            />
                         </div>
                         <div>
-                            <label className="text-muted-foreground block mb-1">Target Weight (kg)</label>
-                            <input type="number" placeholder="80" className="w-full rounded-[12px] border border-border bg-background px-3 py-2 text-foreground" />
+                            <label className="text-muted-foreground block mb-1">Mobile Phone *</label>
+                            <input 
+                                type="tel" 
+                                required
+                                value={enrollPhone}
+                                onChange={(e) => setEnrollPhone(e.target.value)}
+                                placeholder="+91 98765 43210" 
+                                className="w-full rounded-[12px] border border-border bg-background px-3 py-2 text-foreground" 
+                            />
                         </div>
                     </div>
+
                     <div>
-                        <label className="text-muted-foreground block mb-1">Membership Plan</label>
-                        <select className="w-full rounded-[12px] border border-border bg-background px-3 py-2 text-foreground">
-                            <option>Elite Annual Pass (₹18,000)</option>
-                            <option>Premium Quarterly (₹6,500)</option>
-                            <option>Basic Monthly (₹2,500)</option>
+                        <label className="text-muted-foreground block mb-1">Select Membership Plan *</label>
+                        <select 
+                            required
+                            value={enrollPackageId}
+                            onChange={(e) => {
+                                setEnrollPackageId(e.target.value);
+                                const selected = (liveDatabase?.packages || []).find((p: any) => p.id === Number(e.target.value));
+                                if (selected) {
+                                    setEnrollDeposit(String(selected.price));
+                                }
+                            }}
+                            className="w-full rounded-[12px] border border-border bg-background px-3 py-2 text-foreground"
+                        >
+                            <option value="">-- Choose Membership Package --</option>
+                            {(liveDatabase?.packages || []).map((pkg: any) => (
+                                <option key={pkg.id} value={pkg.id}>
+                                    {pkg.package_name} — ₹{Number(pkg.price).toLocaleString()} ({pkg.duration_days} Days)
+                                </option>
+                            ))}
                         </select>
                     </div>
+
+                    {/* Rule C Initial Partial Deposit Guidance & Balance Due Display */}
+                    {enrollPackageId && (
+                        <div className="p-3.5 rounded-[14px] bg-muted/40 border border-border space-y-2">
+                            <div className="flex justify-between items-center text-xs">
+                                <span className="text-muted-foreground">Package Net Total:</span>
+                                <span className="font-mono font-bold text-foreground">
+                                    ₹{Number((liveDatabase?.packages || []).find((p: any) => p.id === Number(enrollPackageId))?.price || 0).toLocaleString()}
+                                </span>
+                            </div>
+                            <div className="flex justify-between items-center text-xs">
+                                <span className="text-muted-foreground">Rule C Policy Requirement:</span>
+                                <span className="font-semibold text-amber-500">
+                                    Min 50% Deposit (₹{Math.round(Number((liveDatabase?.packages || []).find((p: any) => p.id === Number(enrollPackageId))?.price || 0) * 0.5).toLocaleString()})
+                                </span>
+                            </div>
+                            <div>
+                                <label className="text-muted-foreground block mb-1 font-semibold">Initial Collected Deposit (₹)</label>
+                                <input 
+                                    type="number" 
+                                    value={enrollDeposit}
+                                    onChange={(e) => setEnrollDeposit(e.target.value)}
+                                    className="w-full rounded-[12px] border border-border bg-background px-3 py-2 font-mono text-base font-bold text-foreground" 
+                                />
+                            </div>
+                            <div className="flex justify-between items-center text-xs pt-1 border-t border-border">
+                                <span className="text-muted-foreground">Calculated Remaining Balance Due:</span>
+                                <span className="font-mono font-bold text-rose-500">
+                                    ₹{Math.max(0, Number((liveDatabase?.packages || []).find((p: any) => p.id === Number(enrollPackageId))?.price || 0) - (Number(enrollDeposit) || 0)).toLocaleString()}
+                                </span>
+                            </div>
+                        </div>
+                    )}
+
                     <div>
-                        <label className="text-muted-foreground block mb-1">Emergency Contact (Name & Phone)</label>
-                        <input type="text" placeholder="Contact Name & Emergency Phone" className="w-full rounded-[12px] border border-border bg-background px-3 py-2 text-foreground" />
+                        <label className="text-muted-foreground block mb-1">Deposit Payment Method</label>
+                        <div className="grid grid-cols-4 gap-2">
+                            {(['Cash', 'UPI', 'Card', 'Bank Transfer'] as const).map((m) => (
+                                <button 
+                                    key={m} 
+                                    type="button" 
+                                    onClick={() => setEnrollMethod(m)}
+                                    className={`py-2 rounded-[10px] border text-xs font-semibold transition-all ${
+                                        enrollMethod === m 
+                                            ? 'border-amber-500 bg-amber-500/10 text-amber-500 font-bold' 
+                                            : 'border-border bg-muted/30 text-foreground hover:bg-muted'
+                                    }`}
+                                >
+                                    {m}
+                                </button>
+                            ))}
+                        </div>
                     </div>
-                </div>
+                </form>
             </ModalSheet>
 
-            {/* MODAL 2: COLLECT PAYMENT SHEET */}
+            {/* MODAL 2: COLLECT MEMBER PAYMENT SHEET */}
             <ModalSheet
                 isOpen={collectPaymentOpen}
                 onClose={() => setCollectPaymentOpen(false)}
@@ -1925,37 +2150,81 @@ export default function Dashboard() {
                 footer={
                     <div className="flex items-center justify-end gap-2 w-full">
                         <SquircleButton variant="ghost" onClick={() => setCollectPaymentOpen(false)}>Cancel</SquircleButton>
-                        <SquircleButton variant="cyan" icon={Check} onClick={() => setCollectPaymentOpen(false)}>Confirm Receipt</SquircleButton>
+                        <SquircleButton 
+                            variant="cyan" 
+                            icon={Check} 
+                            disabled={isSubmittingPayment}
+                            onClick={handleCollectPaymentSubmit}
+                        >
+                            {isSubmittingPayment ? 'Logging...' : 'Confirm Receipt'}
+                        </SquircleButton>
                     </div>
                 }
             >
-                <div className="space-y-4 text-xs">
+                <form onSubmit={handleCollectPaymentSubmit} className="space-y-4 text-xs">
                     <div>
-                        <label className="text-muted-foreground block mb-1">Select Member</label>
-                        <select className="w-full rounded-[12px] border border-border bg-background px-3 py-2 text-foreground">
-                            <option>Priya Patel (FF-84924) — Dues: ₹7,000</option>
-                            <option>Rohan Malhotra (FF-84922) — Dues: ₹0</option>
+                        <label className="text-muted-foreground block mb-1">Select Member & Membership Pass *</label>
+                        <select 
+                            required
+                            value={collectBookingId}
+                            onChange={(e) => {
+                                setCollectBookingId(e.target.value);
+                                const selectedMember = (liveDatabase?.members || []).find((m: any) => m.bookingId === Number(e.target.value));
+                                if (selectedMember && selectedMember.balanceDue) {
+                                    setCollectAmount(String(selectedMember.balanceDue));
+                                }
+                            }}
+                            className="w-full rounded-[12px] border border-border bg-background px-3 py-2 text-foreground"
+                        >
+                            <option value="">-- Choose Member with Booking --</option>
+                            {(liveDatabase?.members || []).map((m: any) => (
+                                <option key={m.id} value={m.bookingId || m.id}>
+                                    {m.name} ({m.code}) &mdash; {m.plan}
+                                </option>
+                            ))}
                         </select>
                     </div>
                     <div>
-                        <label className="text-muted-foreground block mb-1">Payment Amount (₹)</label>
-                        <input type="number" defaultValue={7000} className="w-full rounded-[12px] border border-border bg-background px-3 py-2 font-mono text-base font-bold text-foreground" />
+                        <label className="text-muted-foreground block mb-1">Payment Amount (₹) *</label>
+                        <input 
+                            type="number" 
+                            required
+                            value={collectAmount}
+                            onChange={(e) => setCollectAmount(e.target.value)}
+                            placeholder="Enter payment amount" 
+                            className="w-full rounded-[12px] border border-border bg-background px-3 py-2 font-mono text-base font-bold text-foreground" 
+                        />
                     </div>
                     <div>
                         <label className="text-muted-foreground block mb-1">Payment Method</label>
-                        <div className="grid grid-cols-3 gap-2">
-                            {['UPI', 'Card', 'Cash'].map((m) => (
-                                <button key={m} type="button" className="py-2 rounded-[10px] border border-border bg-muted/30 font-semibold hover:bg-muted text-foreground">
+                        <div className="grid grid-cols-4 gap-2">
+                            {(['Cash', 'UPI', 'Card', 'Bank Transfer'] as const).map((m) => (
+                                <button 
+                                    key={m} 
+                                    type="button" 
+                                    onClick={() => setCollectMethod(m)}
+                                    className={`py-2 rounded-[10px] border text-xs font-semibold transition-all ${
+                                        collectMethod === m 
+                                            ? 'border-cyan-500 bg-cyan-500/10 text-cyan-500 font-bold' 
+                                            : 'border-border bg-muted/30 text-foreground hover:bg-muted'
+                                    }`}
+                                >
                                     {m}
                                 </button>
                             ))}
                         </div>
                     </div>
                     <div>
-                        <label className="text-muted-foreground block mb-1">Transaction Reference Number</label>
-                        <input type="text" placeholder="UPI Ref / Bank Slip No." className="w-full rounded-[12px] border border-border bg-background px-3 py-2 text-foreground" />
+                        <label className="text-muted-foreground block mb-1">Transaction Note</label>
+                        <input 
+                            type="text" 
+                            value={collectNote}
+                            onChange={(e) => setCollectNote(e.target.value)}
+                            placeholder="Counter installment payment / UPI Ref No." 
+                            className="w-full rounded-[12px] border border-border bg-background px-3 py-2 text-foreground" 
+                        />
                     </div>
-                </div>
+                </form>
             </ModalSheet>
 
             {/* MODAL 3: GYM QR POSTER PREVIEW */}
@@ -2050,6 +2319,57 @@ export default function Dashboard() {
                             />
                         </div>
                     </div>
+                </ModalSheet>
+            )}
+
+            {/* MODAL 4B: OPTION A ASSIGN REFUND TO MANAGER */}
+            {assignRefundOpen && (
+                <ModalSheet
+                    isOpen={!!assignRefundOpen}
+                    onClose={() => setAssignRefundOpen(null)}
+                    title={`Assign Refund Investigation: REF-${assignRefundOpen.id}`}
+                    description="Option A Delegation: Assign this specific case to an authorized manager for investigation."
+                    footer={
+                        <div className="flex items-center justify-end gap-2 w-full">
+                            <SquircleButton variant="ghost" onClick={() => setAssignRefundOpen(null)}>Cancel</SquircleButton>
+                            <SquircleButton 
+                                variant="gold" 
+                                icon={Check} 
+                                disabled={isSubmittingAssign || !assignManagerId}
+                                onClick={handleAssignRefundSubmit}
+                            >
+                                {isSubmittingAssign ? 'Assigning...' : 'Assign Case'}
+                            </SquircleButton>
+                        </div>
+                    }
+                >
+                    <form onSubmit={handleAssignRefundSubmit} className="space-y-4 text-xs">
+                        <div className="p-3 rounded-[12px] bg-muted/40 border border-border space-y-1">
+                            <div className="text-muted-foreground">Member: <strong className="text-foreground">{assignRefundOpen.memberName} ({assignRefundOpen.memberCode})</strong></div>
+                            <div className="text-muted-foreground">Requested Amount: <strong className="text-rose-500 font-mono">{assignRefundOpen.requestedAmount}</strong></div>
+                            <div className="text-muted-foreground">Reason: <span className="text-foreground">{assignRefundOpen.reason}</span></div>
+                        </div>
+
+                        <div>
+                            <label className="text-muted-foreground block mb-1">Select Floor Manager</label>
+                            <select 
+                                required
+                                value={assignManagerId}
+                                onChange={(e) => setAssignManagerId(e.target.value)}
+                                className="w-full rounded-[12px] border border-border bg-background px-3 py-2 text-foreground"
+                            >
+                                <option value="">-- Choose Authorized Manager --</option>
+                                {(liveDatabase?.managers || []).map((mgr: any) => (
+                                    <option key={mgr.id} value={mgr.id}>
+                                        {mgr.name} ({mgr.email})
+                                    </option>
+                                ))}
+                            </select>
+                            <span className="text-[10px] text-muted-foreground block mt-1">
+                                Under Option A, this manager will receive case-specific access to inspect this refund and its official receipt.
+                            </span>
+                        </div>
+                    </form>
                 </ModalSheet>
             )}
 

@@ -155,14 +155,20 @@ export default function ReceiptView({ receipt }: ReceiptProps) {
                     >
                         Print Official Receipt
                     </SquircleButton>
-                    <SquircleButton
-                        variant="gold"
-                        size="sm"
-                        icon={Download}
-                        onClick={handlePrint}
+                    <a
+                        href={`/receipt/${receipt.booking.id}/pdf`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-block"
                     >
-                        Download PDF
-                    </SquircleButton>
+                        <SquircleButton
+                            variant="gold"
+                            size="sm"
+                            icon={Download}
+                        >
+                            Download PDF
+                        </SquircleButton>
+                    </a>
                 </div>
             </div>
 
