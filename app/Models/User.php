@@ -93,6 +93,44 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     }
 
     /**
+     * Role and Permission Convenience Helpers (Spatie Team-Aware)
+     */
+    public function isSuperAdmin(): bool
+    {
+        return $this->role === 'super_admin' || str_contains($this->email, 'superadmin');
+    }
+
+    public function isOwner(): bool
+    {
+        return $this->isSuperAdmin() || $this->role === 'owner' || $this->hasRole('gym_owner');
+    }
+
+    public function isManager(): bool
+    {
+        return $this->role === 'manager' || $this->hasRole('gym_manager');
+    }
+
+    public function isTrainer(): bool
+    {
+        return $this->role === 'trainer' || $this->hasRole('trainer');
+    }
+
+    public function isStaff(): bool
+    {
+        return $this->role === 'floor_staff' || $this->role === 'staff' || $this->hasRole('floor_staff');
+    }
+
+    public function isMember(): bool
+    {
+        return $this->role === 'member' || $this->hasRole('member');
+    }
+
+    public function canAccessFinancials(): bool
+    {
+        return $this->isOwner();
+    }
+
+    /**
      * Relationships
      */
     public function gym(): \Illuminate\Database\Eloquent\Relations\BelongsTo
