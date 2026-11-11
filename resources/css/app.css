@@ -95,6 +95,18 @@
     --sidebar-accent-foreground: oklch(0.205 0 0);
     --sidebar-border: oklch(0.922 0 0);
     --sidebar-ring: oklch(0.87 0 0);
+
+    /* FitForge Athletic & Glassmorphism Design Tokens (Light Mode) */
+    --brand-gold: #D99518;
+    --brand-gold-muted: rgba(217, 149, 24, 0.15);
+    --brand-cyan: #0284C7;
+    --brand-cyan-muted: rgba(2, 132, 199, 0.15);
+    --surface-glass: rgba(255, 255, 255, 0.85);
+    --surface-glass-border: rgba(0, 0, 0, 0.08);
+    --surface-glass-highlight: rgba(255, 255, 255, 0.8);
+    --squircle-lg: 28px;
+    --squircle-md: 18px;
+    --squircle-sm: 12px;
 }
 
 .dark {
@@ -130,6 +142,18 @@
     --sidebar-accent-foreground: oklch(0.985 0 0);
     --sidebar-border: oklch(0.269 0 0);
     --sidebar-ring: oklch(0.439 0 0);
+
+    /* FitForge Athletic & Glassmorphism Design Tokens (Dark Mode) */
+    --brand-gold: #F59E0B;
+    --brand-gold-muted: rgba(245, 158, 11, 0.15);
+    --brand-cyan: #38BDF8;
+    --brand-cyan-muted: rgba(56, 189, 248, 0.15);
+    --surface-glass: rgba(18, 18, 22, 0.78);
+    --surface-glass-border: rgba(255, 255, 255, 0.08);
+    --surface-glass-highlight: rgba(255, 255, 255, 0.04);
+    --squircle-lg: 28px;
+    --squircle-md: 18px;
+    --squircle-sm: 12px;
 }
 
 @layer base {
@@ -139,5 +163,49 @@
 
     body {
         @apply bg-background text-foreground;
+    }
+
+    /* FitForge Glassmorphism Utilities */
+    .glass-card {
+        background: var(--surface-glass);
+        backdrop-filter: blur(20px) saturate(180%);
+        -webkit-backdrop-filter: blur(20px) saturate(180%);
+        border: 1px solid var(--surface-glass-border);
+        box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.25), inset 0 1px 0 var(--surface-glass-highlight);
+        border-radius: var(--squircle-lg);
+        transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease;
+    }
+
+    .glass-card:hover {
+        border-color: rgba(245, 158, 11, 0.3);
+        box-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.35), 0 0 20px -5px var(--brand-gold-muted);
+    }
+
+    .glass-panel {
+        background: var(--surface-glass);
+        backdrop-filter: blur(28px) saturate(190%);
+        -webkit-backdrop-filter: blur(28px) saturate(190%);
+        border: 1px solid var(--surface-glass-border);
+        border-radius: var(--squircle-md);
+    }
+
+    .squircle-28 {
+        border-radius: var(--squircle-lg);
+    }
+
+    .squircle-18 {
+        border-radius: var(--squircle-md);
+    }
+
+    .squircle-12 {
+        border-radius: var(--squircle-sm);
+    }
+
+    .glow-gold {
+        box-shadow: 0 0 25px -4px var(--brand-gold-muted);
+    }
+
+    .glow-cyan {
+        box-shadow: 0 0 25px -4px var(--brand-cyan-muted);
     }
 }
