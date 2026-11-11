@@ -241,6 +241,51 @@ export default function Login({ status, canResetPassword = true }: Props) {
                             </div>
                         )}
 
+                        {/* 1-Click Fast Access Test Badges */}
+                        <div className="space-y-1.5 pt-1">
+                            <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider block">
+                                Quick Demo Access (1-Click Login):
+                            </span>
+                            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                                <a
+                                    href="/quick-login/owner"
+                                    className="px-2.5 py-1.5 rounded-[10px] bg-amber-500/15 border border-amber-500/30 text-amber-500 dark:text-amber-400 hover:bg-amber-500/25 text-[11px] font-bold text-center transition-all flex items-center justify-center gap-1"
+                                >
+                                    👑 Owner (Mehta)
+                                </a>
+                                <a
+                                    href="/quick-login/manager"
+                                    className="px-2.5 py-1.5 rounded-[10px] bg-sky-500/15 border border-sky-500/30 text-sky-500 dark:text-sky-400 hover:bg-sky-500/25 text-[11px] font-bold text-center transition-all flex items-center justify-center gap-1"
+                                >
+                                    💼 Manager
+                                </a>
+                                <a
+                                    href="/quick-login/trainer"
+                                    className="px-2.5 py-1.5 rounded-[10px] bg-emerald-500/15 border border-emerald-500/30 text-emerald-500 dark:text-emerald-400 hover:bg-emerald-500/25 text-[11px] font-bold text-center transition-all flex items-center justify-center gap-1"
+                                >
+                                    🏋️ Coach
+                                </a>
+                                <a
+                                    href="/quick-login/staff"
+                                    className="px-2.5 py-1.5 rounded-[10px] bg-purple-500/15 border border-purple-500/30 text-purple-500 dark:text-purple-400 hover:bg-purple-500/25 text-[11px] font-bold text-center transition-all flex items-center justify-center gap-1"
+                                >
+                                    🪪 Floor Staff
+                                </a>
+                                <a
+                                    href="/quick-login/member"
+                                    className="px-2.5 py-1.5 rounded-[10px] bg-teal-500/15 border border-teal-500/30 text-teal-500 dark:text-teal-400 hover:bg-teal-500/25 text-[11px] font-bold text-center transition-all flex items-center justify-center gap-1"
+                                >
+                                    🎫 Member
+                                </a>
+                                <a
+                                    href="/quick-login/superadmin"
+                                    className="px-2.5 py-1.5 rounded-[10px] bg-rose-500/15 border border-rose-500/30 text-rose-500 dark:text-rose-400 hover:bg-rose-500/25 text-[11px] font-bold text-center transition-all flex items-center justify-center gap-1"
+                                >
+                                    ⚡ Super Admin
+                                </a>
+                            </div>
+                        </div>
+
                         <form onSubmit={submit} className="space-y-4">
                             {/* Email Input */}
                             <div className="space-y-1.5">
