@@ -20,15 +20,20 @@ class Gym extends Model
         'owner_id',
         'logo_url',
         'brand_color',
+        'currency_symbol',
+        'min_initial_payment_type',
+        'min_initial_payment_val',
         'address',
         'phone',
         'email',
         'status',
+        'qr_token',
         'settings',
     ];
 
     protected $casts = [
         'settings' => 'array',
+        'min_initial_payment_val' => 'decimal:2',
     ];
 
     protected static function boot()
@@ -38,7 +43,15 @@ class Gym extends Model
             if (empty($gym->uuid)) {
                 $gym->uuid = (string) Str::uuid();
             }
+            if (empty($gym->qr_token)) {
+                $gym->qr_token = 'GYM-QR-' . strtoupper(Str::slug($gym->slug ?? 'default')) . '-' . strtoupper(Str::random(6));
+            }
         });
+    }
+
+    public function users(): HasMany
+    {
+        return $this->hasMany(User::class, 'gym_id');
     }
 
     public function owner(): BelongsTo

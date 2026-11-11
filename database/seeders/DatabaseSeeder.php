@@ -110,6 +110,10 @@ class DatabaseSeeder extends Seeder
                 'name' => 'FitForge Central Club',
                 'owner_id' => $owner->id,
                 'brand_color' => '#6366f1',
+                'currency_symbol' => '₹',
+                'min_initial_payment_type' => 'percentage',
+                'min_initial_payment_val' => 30.00,
+                'qr_token' => 'GYM-QR-CENTRAL-001',
                 'address' => 'Connaught Place, Central Wing, New Delhi',
                 'phone' => '+91 11 4455 6677',
                 'email' => 'central@fitforge.com',
@@ -201,9 +205,10 @@ class DatabaseSeeder extends Seeder
             ]
         );
 
-        // 9. Assign Gym-User Pivot relations
+        // 9. Assign Gym-User Pivot relations and direct tenant foreign key
         $users = [$owner, $manager, $trainer, $staff, $member, $member2, $member3];
         foreach ($users as $u) {
+            $u->update(['gym_id' => $gym->id]);
             DB::table('gym_user')->updateOrInsert(
                 ['gym_id' => $gym->id, 'user_id' => $u->id],
                 ['role' => $u->role, 'status' => 'approved', 'joined_at' => Carbon::now()]

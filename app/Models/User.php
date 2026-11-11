@@ -38,13 +38,17 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     use HasFactory, Notifiable, PasskeyAuthenticatable, TwoFactorAuthenticatable, HasRoles;
 
     protected $fillable = [
+        'gym_id',
         'name',
         'email',
         'password',
         'role',
         'phone',
+        'gender',
+        'birthdate',
         'avatar_url',
         'status',
+        'approval_status',
         'email_verified_at',
     ];
 
@@ -91,6 +95,18 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     /**
      * Relationships
      */
+    public function gym(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Gym::class, 'gym_id');
+    }
+
+    public function gyms(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    {
+        return $this->belongsToMany(Gym::class, 'gym_user')
+            ->withPivot('role', 'status', 'joined_at')
+            ->withTimestamps();
+    }
+
     public function ownedGyms(): HasMany
     {
         return $this->hasMany(Gym::class, 'owner_id');
