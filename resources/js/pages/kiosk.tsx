@@ -36,6 +36,24 @@ interface MockMember {
     lastVisit?: string;
 }
 
+export interface ScanResultData {
+    action: 'checked_in' | 'checked_out' | 'already_checked_in' | 'error';
+    member: {
+        id?: number | string;
+        name: string;
+        code: string;
+        plan?: string;
+    };
+    timestamp: string;
+    durationMinutes?: number;
+    hasDues?: boolean;
+    duesAmount?: number;
+    streak?: number;
+    monthlyVisits?: number;
+    errorMessage?: string;
+    message?: string;
+}
+
 const MOCK_MEMBERS: Record<string, MockMember> = {
     '77291': {
         id: '1',
@@ -96,11 +114,7 @@ export default function Kiosk() {
     const [soundEnabled, setSoundEnabled] = useState(true);
     const [activeTab, setActiveTab] = useState<'qr' | 'keypad'>('qr');
     const [enteredCode, setEnteredCode] = useState<string>('');
-    const [scanResult, setScanResult] = useState<{
-        member: MockMember;
-        timestamp: string;
-        isExpired: boolean;
-    } | null>(null);
+    const [scanResult, setScanResult] = useState<ScanResultData | null>(null);
     const [countdown, setCountdown] = useState<number>(5);
     const [recentCheckIns, setRecentCheckIns] = useState<
         Array<{ name: string; time: string; plan: string; status: 'active' | 'expired' }>
@@ -136,7 +150,7 @@ export default function Kiosk() {
     }, [scanResult]);
 
     // Synthesized Audio Chimes via Web Audio API
-    const playChime = (type: 'success' | 'alert') => {
+    const playChime = (type: 'success' | 'alert' | 'checkout') => {
         if (!soundEnabled) return;
         try {
             const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
@@ -159,6 +173,22 @@ export default function Kiosk() {
                     osc.start(ctx.currentTime + i * 0.1);
                     osc.stop(ctx.currentTime + i * 0.1 + 0.4);
                 });
+            } else if (type === 'checkout') {
+                // Smooth two-tone checkout chime: D5 -> A5
+                const notes = [587.33, 880.00];
+                notes.forEach((freq, i) => {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(freq, ctx.currentTime + i * 0.13);
+                    gain.gain.setValueAtTime(0, ctx.currentTime + i * 0.13);
+                    gain.gain.linearRampToValueAtTime(0.25, ctx.currentTime + i * 0.13 + 0.03);
+                    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.13 + 0.38);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(ctx.currentTime + i * 0.13);
+                    osc.stop(ctx.currentTime + i * 0.13 + 0.45);
+                });
             } else {
                 // Descending warning alert
                 const notes = [440, 349.23, 293.66];
@@ -180,19 +210,115 @@ export default function Kiosk() {
         }
     };
 
+    const performCheckIn = async (memberCode: string) => {
+        const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const csrfToken = (document.querySelector('meta[name="csrf-token"]') as HTMLMetaElement)?.content || '';
+
+        try {
+            const response = await fetch('/api/check-in', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': csrfToken,
+                },
+                body: JSON.stringify({
+                    member_code: memberCode,
+                    method: 'kiosk',
+                }),
+            });
+
+            const data = await response.json();
+
+            if (response.ok && data.success) {
+                if (data.action === 'checked_out') {
+                    playChime('checkout');
+                    setScanResult({
+                        action: 'checked_out',
+                        member: data.member || { name: 'Member', code: memberCode },
+                        timestamp: timeStr,
+                        durationMinutes: data.session_duration_minutes || 45,
+                        monthlyVisits: data.monthly_visits || 1,
+                        streak: data.streak || 1,
+                        message: data.message,
+                    });
+                } else if (data.action === 'already_checked_in') {
+                    playChime('alert');
+                    setScanResult({
+                        action: 'already_checked_in',
+                        member: data.member || { name: 'Member', code: memberCode },
+                        timestamp: timeStr,
+                        message: data.message,
+                    });
+                } else {
+                    playChime('success');
+                    setScanResult({
+                        action: 'checked_in',
+                        member: data.member || { name: 'Member', code: memberCode, plan: 'Active Pass' },
+                        timestamp: timeStr,
+                        hasDues: data.has_dues,
+                        duesAmount: data.dues_amount,
+                        monthlyVisits: data.monthly_visits || 1,
+                        streak: data.streak || 1,
+                        message: data.message,
+                    });
+                    setRecentCheckIns((prev) => [
+                        {
+                            name: data.member?.name || 'Member',
+                            time: timeStr,
+                            plan: data.member?.plan || 'Active Pass',
+                            status: 'active',
+                        },
+                        ...prev.slice(0, 5),
+                    ]);
+                }
+            } else {
+                playChime('alert');
+                setScanResult({
+                    action: 'error',
+                    member: { name: 'Access Restricted', code: memberCode },
+                    timestamp: timeStr,
+                    errorMessage: data.message || 'Access rejected by system policy.',
+                });
+            }
+        } catch {
+            // Local fallback simulation
+            const fallback = MOCK_MEMBERS[memberCode] || {
+                id: '999',
+                code: `FF-${memberCode}`,
+                name: `Member #${memberCode}`,
+                plan: 'General Pass',
+                status: 'active',
+                daysRemaining: 30,
+                avatarColor: 'from-amber-400 to-amber-600',
+                streakDays: 4,
+            };
+            handleCheckInByMember(fallback);
+        }
+    };
+
     const handleCheckInByMember = (member: MockMember) => {
         const isExpired = member.status === 'expired' || member.daysRemaining <= 0;
         const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
         playChime(isExpired ? 'alert' : 'success');
 
-        setScanResult({
-            member,
-            timestamp: timeStr,
-            isExpired,
-        });
+        if (isExpired) {
+            setScanResult({
+                action: 'error',
+                member: { name: member.name, code: member.code, plan: member.plan },
+                timestamp: timeStr,
+                errorMessage: `Your ${member.plan} has ended. Please visit reception to settle outstanding renewal dues.`,
+            });
+        } else {
+            setScanResult({
+                action: 'checked_in',
+                member: { name: member.name, code: member.code, plan: member.plan },
+                timestamp: timeStr,
+                streak: member.streakDays,
+                monthlyVisits: 8,
+            });
 
-        if (!isExpired) {
             setRecentCheckIns((prev) => [
                 {
                     name: member.name,
@@ -225,17 +351,8 @@ export default function Kiosk() {
 
     const submitKeypadCode = (codeToTest?: string) => {
         const code = codeToTest || enteredCode;
-        const member = MOCK_MEMBERS[code] || {
-            id: '999',
-            code: `FF-${code}`,
-            name: `Member #${code}`,
-            plan: 'General Access Pass',
-            status: 'active',
-            daysRemaining: 45,
-            avatarColor: 'from-amber-400 to-amber-600',
-            streakDays: 3,
-        };
-        handleCheckInByMember(member);
+        if (!code) return;
+        performCheckIn(code);
         setEnteredCode('');
     };
 
@@ -398,25 +515,25 @@ export default function Kiosk() {
                                     </div>
                                     <div className="flex flex-wrap items-center justify-center gap-2">
                                         <button
-                                            onClick={() => handleCheckInByMember(MOCK_MEMBERS['77291'])}
+                                            onClick={() => performCheckIn('77291')}
                                             className="px-3 py-1.5 rounded-[12px] bg-white/5 hover:bg-amber-500/20 border border-white/10 hover:border-amber-500/40 text-xs font-semibold text-slate-200 transition-all"
                                         >
                                             Sarah C. (VIP Pass)
                                         </button>
                                         <button
-                                            onClick={() => handleCheckInByMember(MOCK_MEMBERS['88192'])}
+                                            onClick={() => performCheckIn('88192')}
                                             className="px-3 py-1.5 rounded-[12px] bg-white/5 hover:bg-sky-500/20 border border-white/10 hover:border-sky-500/40 text-xs font-semibold text-slate-200 transition-all"
                                         >
                                             Alex R. (Monthly)
                                         </button>
                                         <button
-                                            onClick={() => handleCheckInByMember(MOCK_MEMBERS['10245'])}
+                                            onClick={() => performCheckIn('10245')}
                                             className="px-3 py-1.5 rounded-[12px] bg-white/5 hover:bg-emerald-500/20 border border-white/10 hover:border-emerald-500/40 text-xs font-semibold text-slate-200 transition-all"
                                         >
                                             Marcus V. (VIP)
                                         </button>
                                         <button
-                                            onClick={() => handleCheckInByMember(MOCK_MEMBERS['99014'])}
+                                            onClick={() => performCheckIn('99014')}
                                             className="px-3 py-1.5 rounded-[12px] bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-xs font-semibold text-rose-300 transition-all"
                                         >
                                             Elena R. (Expired)
@@ -596,12 +713,12 @@ export default function Kiosk() {
                 </div>
             </main>
 
-            {/* Check-In Modal Result Overlay */}
+            {/* Check-In / Check-Out Modal Result Overlay */}
             {scanResult && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200">
                     <div className="w-full max-w-lg animate-in zoom-in-95 duration-200">
-                        {scanResult.isExpired ? (
-                            /* Expired / Attention State */
+                        {scanResult.action === 'error' ? (
+                            /* Access Restricted / Rejection State */
                             <GlassCard radius="lg" glow="gold" className="p-8 text-center bg-slate-900 border-rose-500/40 relative overflow-hidden">
                                 <div className="absolute top-0 left-0 right-0 h-2 bg-gradient-to-r from-rose-500 to-amber-500" />
 
@@ -610,7 +727,7 @@ export default function Kiosk() {
                                 </div>
 
                                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/20 border border-rose-500/30 text-rose-300 text-xs font-bold uppercase tracking-wider mb-2">
-                                    Pass Expired • Front Desk Alert
+                                    Access Restricted • Reception Verification
                                 </div>
 
                                 <h2 className="text-2xl font-black font-mono tracking-tight text-white mb-1">
@@ -621,10 +738,101 @@ export default function Kiosk() {
                                 </p>
 
                                 <div className="p-4 rounded-[16px] bg-rose-500/10 border border-rose-500/20 text-xs text-rose-200 mb-6 text-left leading-relaxed">
-                                    Your {scanResult.member.plan} has ended. To resume your access, please visit the reception desk to settle outstanding renewal dues or upgrade your pass.
+                                    {scanResult.errorMessage || 'Access denied by gym operational policy. Please consult front desk staff.'}
                                 </div>
 
                                 <div className="flex items-center justify-between gap-3">
+                                    <div className="text-xs text-slate-400 font-mono">
+                                        Resetting in {countdown}s...
+                                    </div>
+                                    <SquircleButton
+                                        variant="glass"
+                                        size="md"
+                                        onClick={() => setScanResult(null)}
+                                    >
+                                        Dismiss
+                                    </SquircleButton>
+                                </div>
+                            </GlassCard>
+                        ) : scanResult.action === 'checked_out' ? (
+                            /* Checkout Celebration State */
+                            <GlassCard radius="lg" glow="cyan" className="p-8 text-center bg-slate-900 border-sky-500/40 relative overflow-hidden">
+                                <div className="absolute top-0 left-0 right-0 h-2 bg-gradient-to-r from-sky-400 via-indigo-400 to-purple-400" />
+
+                                <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-[24px] bg-sky-500/20 border border-sky-500/40 text-sky-400 mb-5 shadow-lg shadow-sky-500/20">
+                                    <Clock className="h-10 w-10 animate-pulse" />
+                                </div>
+
+                                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-500/20 border border-sky-500/30 text-sky-300 text-xs font-bold uppercase tracking-wider mb-2">
+                                    Workout Completed • Checked Out
+                                </div>
+
+                                <h2 className="text-3xl font-black font-mono tracking-tight text-white mb-1">
+                                    Great Job, {scanResult.member.name}!
+                                </h2>
+                                <p className="text-xs font-mono text-slate-400 mb-6">
+                                    Code: {scanResult.member.code} • Logged at {scanResult.timestamp}
+                                </p>
+
+                                {/* Duration & Visits Stats */}
+                                <div className="grid grid-cols-3 gap-3 mb-6">
+                                    <div className="p-3.5 rounded-[16px] bg-white/5 border border-white/10 text-center">
+                                        <div className="text-2xl font-black font-mono text-sky-400">
+                                            {scanResult.durationMinutes}m
+                                        </div>
+                                        <div className="text-[10px] uppercase font-bold text-slate-400">
+                                            Duration
+                                        </div>
+                                    </div>
+                                    <div className="p-3.5 rounded-[16px] bg-white/5 border border-white/10 text-center">
+                                        <div className="text-2xl font-black font-mono text-emerald-400">
+                                            #{scanResult.monthlyVisits}
+                                        </div>
+                                        <div className="text-[10px] uppercase font-bold text-slate-400">
+                                            This Month
+                                        </div>
+                                    </div>
+                                    <div className="p-3.5 rounded-[16px] bg-white/5 border border-white/10 text-center">
+                                        <div className="text-2xl font-black font-mono text-amber-400 flex items-center justify-center gap-1">
+                                            <Flame className="h-5 w-5 text-amber-500" />
+                                            {scanResult.streak}d
+                                        </div>
+                                        <div className="text-[10px] uppercase font-bold text-slate-400">
+                                            Streak
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/10">
+                                    <div className="text-xs text-slate-400 font-mono">
+                                        Resetting in {countdown}s...
+                                    </div>
+                                    <SquircleButton
+                                        variant="cyan"
+                                        size="md"
+                                        onClick={() => setScanResult(null)}
+                                        icon={CheckCircle2}
+                                    >
+                                        Done
+                                    </SquircleButton>
+                                </div>
+                            </GlassCard>
+                        ) : scanResult.action === 'already_checked_in' ? (
+                            /* Already Checked In State */
+                            <GlassCard radius="lg" glow="cyan" className="p-8 text-center bg-slate-900 border-sky-500/40 relative overflow-hidden">
+                                <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-[24px] bg-sky-500/20 border border-sky-500/40 text-sky-400 mb-5">
+                                    <CheckCircle2 className="h-10 w-10" />
+                                </div>
+                                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-500/20 border border-sky-500/30 text-sky-300 text-xs font-bold uppercase tracking-wider mb-2">
+                                    Already Checked In
+                                </div>
+                                <h2 className="text-2xl font-black font-mono tracking-tight text-white mb-2">
+                                    {scanResult.member.name}
+                                </h2>
+                                <p className="text-xs text-slate-400 mb-6">
+                                    {scanResult.message || 'You are currently active on the gym floor.'}
+                                </p>
+                                <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/10">
                                     <div className="text-xs text-slate-400 font-mono">
                                         Resetting in {countdown}s...
                                     </div>
@@ -654,26 +862,36 @@ export default function Kiosk() {
                                     {scanResult.member.name}
                                 </h2>
 
-                                <div className="flex items-center justify-center gap-3 text-xs font-mono text-slate-400 mb-6">
+                                <div className="flex items-center justify-center gap-3 text-xs font-mono text-slate-400 mb-4">
                                     <span>Code: {scanResult.member.code}</span>
                                     <span>•</span>
-                                    <span className="text-amber-400 font-bold">{scanResult.member.plan}</span>
+                                    <span className="text-amber-400 font-bold">{scanResult.member.plan || 'Active Pass'}</span>
                                 </div>
+
+                                {/* Outstanding Dues Alert Banner (Parity with checkin.php) */}
+                                {scanResult.hasDues && (
+                                    <div className="p-3.5 rounded-[14px] bg-amber-500/15 border border-amber-500/30 text-xs text-amber-200 mb-5 flex items-center gap-2 text-left animate-in slide-in-from-top-2">
+                                        <AlertTriangle className="h-5 w-5 text-amber-400 flex-shrink-0" />
+                                        <div>
+                                            <span className="font-bold text-amber-300">Pending Dues of ₹{scanResult.duesAmount?.toFixed(2)}:</span> Please settle your balance at reception.
+                                        </div>
+                                    </div>
+                                )}
 
                                 {/* Access Metric Badges */}
                                 <div className="grid grid-cols-2 gap-3 mb-6">
                                     <div className="p-3.5 rounded-[16px] bg-white/5 border border-white/10 text-center">
                                         <div className="text-2xl font-black font-mono text-emerald-400">
-                                            {scanResult.member.daysRemaining}
+                                            #{scanResult.monthlyVisits || 1}
                                         </div>
                                         <div className="text-[10px] uppercase font-bold text-slate-400">
-                                            Days Remaining
+                                            Visits This Month
                                         </div>
                                     </div>
                                     <div className="p-3.5 rounded-[16px] bg-white/5 border border-white/10 text-center">
                                         <div className="text-2xl font-black font-mono text-amber-400 flex items-center justify-center gap-1">
                                             <Flame className="h-5 w-5 text-amber-500" />
-                                            {scanResult.member.streakDays}
+                                            {scanResult.streak || 1}d
                                         </div>
                                         <div className="text-[10px] uppercase font-bold text-slate-400">
                                             Day Streak Active

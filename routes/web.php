@@ -28,20 +28,32 @@ Route::get('quick-login/{role}', function (string $role) {
     return redirect()->route('dashboard');
 })->name('quick-login');
 
-// Kiosk Fast Check-In API (with Rule C initial payment enforcement)
+// Kiosk Fast Check-In API (with Rule C initial payment enforcement & dues alerts)
 Route::post('api/check-in', [DashboardController::class, 'checkIn'])->name('api.checkin');
+Route::post('api/check-out', [DashboardController::class, 'checkOut'])->name('api.checkout');
 
 Route::middleware(['auth'])->group(function () {
     Route::get('dashboard', [DashboardController::class, 'index'])->name('dashboard');
+    Route::get('receipt/{booking}', [DashboardController::class, 'showReceipt'])->name('receipt.show');
+
     Route::post('api/members', [DashboardController::class, 'storeMember'])->name('api.members.store');
     Route::post('api/payments', [DashboardController::class, 'recordPayment'])->name('api.payments.store');
     Route::post('api/refunds/action', [DashboardController::class, 'handleRefund'])->name('api.refunds.action');
+    Route::post('api/refunds/request', [DashboardController::class, 'storeRefundRequest'])->name('api.refunds.request');
 
     // Phase 4: Membership Lifecycle Endpoints (Renew, Freeze, Unfreeze, Packages)
     Route::post('api/memberships/renew', [DashboardController::class, 'renewMembership'])->name('api.memberships.renew');
     Route::post('api/memberships/freeze', [DashboardController::class, 'freezeMembership'])->name('api.memberships.freeze');
     Route::post('api/memberships/unfreeze', [DashboardController::class, 'unfreezeMembership'])->name('api.memberships.unfreeze');
     Route::post('api/packages', [DashboardController::class, 'storePackage'])->name('api.packages.store');
+
+    // Lost & Found Hub (Parity with lost-found.php)
+    Route::post('api/lost-found', [DashboardController::class, 'storeLostFoundItem'])->name('api.lostfound.store');
+    Route::post('api/lost-found/{item}/claim', [DashboardController::class, 'claimLostFoundItem'])->name('api.lostfound.claim');
+
+    // Health & Measurements Ledger (Parity with profile.php)
+    Route::post('api/measurements', [DashboardController::class, 'storeMeasurement'])->name('api.measurements.store');
+    Route::delete('api/measurements/{measurement}', [DashboardController::class, 'destroyMeasurement'])->name('api.measurements.destroy');
 });
 
 require __DIR__.'/settings.php';

@@ -42,6 +42,10 @@ import {
     Heart,
     FileText,
     ChevronRight,
+    Receipt as ReceiptIcon,
+    Scale,
+    Tag,
+    PackageOpen,
 } from 'lucide-react';
 
 interface MemberRecord {
@@ -79,35 +83,73 @@ interface MemberRecord {
 
 interface AttendanceLog {
     id: number;
+    userId?: number;
     memberCode: string;
     name: string;
     time: string;
+    checkInTime?: string;
+    checkOutTime?: string | null;
+    durationMinutes?: number;
     method: 'qr_scan' | 'kiosk' | 'manual';
+    status?: 'active_on_floor' | 'completed';
     passStatus: StatusType;
 }
 
 interface PaymentTransaction {
     id: number;
+    bookingId?: number;
     receiptNo: string;
     memberName: string;
     memberCode: string;
     plan: string;
     amount: string;
-    method: 'Cash' | 'Card' | 'UPI';
+    method: 'Cash' | 'Card' | 'UPI' | 'Bank Transfer';
     date: string;
     status: StatusType;
 }
 
 interface RefundRequest {
     id: number;
+    bookingId?: number;
     memberName: string;
     memberCode: string;
     plan: string;
     requestedAmount: string;
+    rawAmount?: number;
     requestedBy: string;
     reason: string;
     date: string;
     status: StatusType;
+    reviewNote?: string | null;
+}
+
+interface LostAndFoundItem {
+    id: number;
+    itemName: string;
+    category: string;
+    description: string | null;
+    locationFound: string;
+    foundDate: string;
+    status: 'found' | 'claimed' | 'disposed';
+    reportedBy: string;
+    claimedByName: string | null;
+    claimedAt: string | null;
+}
+
+interface MeasurementRecord {
+    id: number;
+    userId: number;
+    memberName: string;
+    weightKg: number;
+    heightCm: number;
+    bodyFatPercentage: number;
+    chestCm: number;
+    waistCm: number;
+    hipsCm: number;
+    armsCm: number;
+    thighsCm: number;
+    recordedDate: string;
+    notes: string | null;
 }
 
 export default function Dashboard() {
@@ -116,7 +158,7 @@ export default function Dashboard() {
     const [activeRole, setActiveRole] = useState<'owner' | 'manager' | 'trainer' | 'member' | 'super_admin'>(initialRole);
 
     // Active Navigation Tab
-    const [activeTab, setActiveTab] = useState<'overview' | 'members' | 'memberships' | 'attendance' | 'fitness' | 'finance' | 'settings'>('overview');
+    const [activeTab, setActiveTab] = useState<'overview' | 'members' | 'memberships' | 'attendance' | 'fitness' | 'finance' | 'lostfound' | 'settings'>('overview');
 
     // Modals & Sheets
     const [addMemberOpen, setAddMemberOpen] = useState(false);
@@ -129,6 +171,41 @@ export default function Dashboard() {
     const [renewMemberOpen, setRenewMemberOpen] = useState<MemberRecord | null>(null);
     const [freezeMemberOpen, setFreezeMemberOpen] = useState<MemberRecord | null>(null);
     const [createPackageOpen, setCreatePackageOpen] = useState(false);
+
+    // Step 3: Option A Refund Form States
+    const [ownerAuditNote, setOwnerAuditNote] = useState('');
+    const [isSubmittingRefundAction, setIsSubmittingRefundAction] = useState(false);
+    const [requestRefundOpen, setRequestRefundOpen] = useState<{ bookingId: number; memberName: string; maxAmount: number } | null>(null);
+    const [refundRequestAmount, setRefundRequestAmount] = useState('');
+    const [refundRequestReason, setRefundRequestReason] = useState('');
+    const [isSubmittingRefundRequest, setIsSubmittingRefundRequest] = useState(false);
+
+    // Step 5: Lost & Found Form States
+    const [addLostFoundOpen, setAddLostFoundOpen] = useState(false);
+    const [lostItemName, setLostItemName] = useState('');
+    const [lostCategory, setLostCategory] = useState('Electronics');
+    const [lostLocation, setLostLocation] = useState('Cardio Deck');
+    const [lostDate, setLostDate] = useState(new Date().toISOString().split('T')[0]);
+    const [lostDescription, setLostDescription] = useState('');
+    const [isSubmittingLost, setIsSubmittingLost] = useState(false);
+    const [claimItemOpen, setClaimItemOpen] = useState<LostAndFoundItem | null>(null);
+    const [claimantName, setClaimantName] = useState('');
+    const [isSubmittingClaim, setIsSubmittingClaim] = useState(false);
+
+    // Step 6: Measurement Form States
+    const [addMeasurementOpen, setAddMeasurementOpen] = useState(false);
+    const [measureWeight, setMeasureWeight] = useState('80.0');
+    const [measureHeight, setMeasureHeight] = useState('178');
+    const [measureBodyFat, setMeasureBodyFat] = useState('16.5');
+    const [measureChest, setMeasureChest] = useState('106');
+    const [measureWaist, setMeasureWaist] = useState('84');
+    const [measureHips, setMeasureHips] = useState('100');
+    const [measureArms, setMeasureArms] = useState('38');
+    const [measureNotes, setMeasureNotes] = useState('Routine progress measurement check.');
+    const [isSubmittingMeasurement, setIsSubmittingMeasurement] = useState(false);
+
+    // Attendance Checkout State
+    const [checkingOutId, setCheckingOutId] = useState<number | null>(null);
 
     // Phase 4: Form States
     const [renewPackageId, setRenewPackageId] = useState<string>('');
@@ -224,6 +301,110 @@ export default function Dashboard() {
         });
     };
 
+    const handleCheckOutAttendance = (attendanceId: number) => {
+        setCheckingOutId(attendanceId);
+        router.post('/api/check-out', { attendance_id: attendanceId }, {
+            preserveScroll: true,
+            onFinish: () => setCheckingOutId(null),
+        });
+    };
+
+    const handleRefundAction = (action: 'approve' | 'reject' | 'process') => {
+        if (!refundActionOpen) return;
+        setIsSubmittingRefundAction(true);
+        router.post('/api/refunds/action', {
+            refund_id: refundActionOpen.id,
+            action,
+            review_note: ownerAuditNote || (action === 'approve' ? 'Approved by Owner under Option A policy' : 'Rejected after administrative review'),
+        }, {
+            onSuccess: () => {
+                setIsSubmittingRefundAction(false);
+                setRefundActionOpen(null);
+                setOwnerAuditNote('');
+            },
+            onError: () => setIsSubmittingRefundAction(false),
+        });
+    };
+
+    const handleRequestRefundSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!requestRefundOpen || !refundRequestAmount) return;
+        setIsSubmittingRefundRequest(true);
+        router.post('/api/refunds/request', {
+            booking_id: requestRefundOpen.bookingId,
+            requested_amount: Number(refundRequestAmount),
+            reason: refundRequestReason,
+        }, {
+            onSuccess: () => {
+                setIsSubmittingRefundRequest(false);
+                setRequestRefundOpen(null);
+                setRefundRequestAmount('');
+                setRefundRequestReason('');
+            },
+            onError: () => setIsSubmittingRefundRequest(false),
+        });
+    };
+
+    const handleMeasurementSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!measureWeight) return;
+        setIsSubmittingMeasurement(true);
+        router.post('/api/measurements', {
+            weight_kg: Number(measureWeight),
+            height_cm: measureHeight ? Number(measureHeight) : undefined,
+            body_fat_percentage: measureBodyFat ? Number(measureBodyFat) : undefined,
+            chest_cm: measureChest ? Number(measureChest) : undefined,
+            waist_cm: measureWaist ? Number(measureWaist) : undefined,
+            hips_cm: measureHips ? Number(measureHips) : undefined,
+            arms_cm: measureArms ? Number(measureArms) : undefined,
+            recorded_date: new Date().toISOString().split('T')[0],
+            notes: measureNotes,
+        }, {
+            onSuccess: () => {
+                setIsSubmittingMeasurement(false);
+                setAddMeasurementOpen(false);
+            },
+            onError: () => setIsSubmittingMeasurement(false),
+        });
+    };
+
+    const handleLostFoundSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!lostItemName || !lostLocation) return;
+        setIsSubmittingLost(true);
+        router.post('/api/lost-found', {
+            item_name: lostItemName,
+            category: lostCategory,
+            location_found: lostLocation,
+            found_date: lostDate,
+            description: lostDescription,
+        }, {
+            onSuccess: () => {
+                setIsSubmittingLost(false);
+                setAddLostFoundOpen(false);
+                setLostItemName('');
+                setLostDescription('');
+            },
+            onError: () => setIsSubmittingLost(false),
+        });
+    };
+
+    const handleClaimSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!claimItemOpen || !claimantName) return;
+        setIsSubmittingClaim(true);
+        router.post(`/api/lost-found/${claimItemOpen.id}/claim`, {
+            claimed_by_name: claimantName,
+        }, {
+            onSuccess: () => {
+                setIsSubmittingClaim(false);
+                setClaimItemOpen(null);
+                setClaimantName('');
+            },
+            onError: () => setIsSubmittingClaim(false),
+        });
+    };
+
     // Member workout state
     const [completedSets, setCompletedSets] = useState<Record<number, boolean>>({
         0: true,
@@ -248,7 +429,7 @@ export default function Dashboard() {
     useEffect(() => {
         const handleHashChange = () => {
             const hash = window.location.hash.replace('#', '');
-            if (['overview', 'members', 'memberships', 'attendance', 'fitness', 'finance', 'settings'].includes(hash)) {
+            if (['overview', 'members', 'memberships', 'attendance', 'fitness', 'finance', 'lostfound', 'settings'].includes(hash)) {
                 setActiveTab(hash as any);
             }
         };
@@ -451,6 +632,7 @@ export default function Dashboard() {
                     { id: 'memberships', label: 'Membership Plans', icon: Layers },
                     { id: 'attendance', label: 'Attendance & Kiosk', icon: QrCode },
                     { id: 'finance', label: 'Assigned Refunds', icon: Shield },
+                    { id: 'lostfound', label: 'Lost & Found', icon: Sparkles },
                 ];
             case 'trainer':
                 return [
@@ -464,6 +646,7 @@ export default function Dashboard() {
                     { id: 'fitness', label: 'My Workouts', icon: Dumbbell },
                     { id: 'members', label: 'My Biometrics', icon: Activity },
                     { id: 'finance', label: 'My Receipts', icon: CreditCard },
+                    { id: 'lostfound', label: 'Lost & Found', icon: Sparkles },
                 ];
             case 'super_admin':
                 return [
@@ -480,6 +663,7 @@ export default function Dashboard() {
                     { id: 'attendance', label: 'Attendance & QR', icon: QrCode },
                     { id: 'fitness', label: 'Fitness & Workouts', icon: Dumbbell },
                     { id: 'finance', label: 'Financials & Refunds', icon: Shield },
+                    { id: 'lostfound', label: 'Lost & Found', icon: Sparkles },
                     { id: 'settings', label: 'Settings & RBAC', icon: Settings },
                 ];
         }
@@ -1218,19 +1402,52 @@ export default function Dashboard() {
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        <KpiWidget title="Live Floor Headcount" value="47" icon={Users} accent="cyan" description="Currently checked in" />
+                        <KpiWidget title="Live Floor Headcount" value={String(liveDatabase?.counts?.activeFloor ?? liveDatabase?.attendanceLogs?.filter((a: any) => a.status === 'active_on_floor')?.length ?? 2)} icon={Users} accent="cyan" description="Currently active on floor" />
                         <KpiWidget title="Peak Hour Rate" value="6:00 - 8:30 PM" icon={Clock} accent="neutral" description="Historical peak load" />
-                        <KpiWidget title="Scanner Cooldown" value="10 Mins" icon={Shield} accent="gold" description="Atomic Redis anti-double-tap lock" />
+                        <KpiWidget title="Scanner Cooldown" value="10 Mins" icon={Shield} accent="gold" description="Atomic anti-double-tap guard" />
                     </div>
 
-                    <DataTable headers={['Member', 'Member Code', 'Check-In Timestamp', 'Access Method', 'Pass Health']}>
+                    <DataTable headers={['Member', 'Member Code', 'Check-In', 'Session / Duration', 'Access Method', 'Floor Status', 'Action']}>
                         {attendanceStream.map((log) => (
                             <tr key={log.id} className="hover:bg-muted/30 transition-colors">
                                 <td className="px-5 py-3.5 font-semibold text-foreground">{log.name}</td>
                                 <td className="px-5 py-3.5 font-mono text-xs text-muted-foreground">{log.memberCode}</td>
-                                <td className="px-5 py-3.5 text-xs text-foreground">{log.time}</td>
+                                <td className="px-5 py-3.5 text-xs text-foreground font-mono">{log.checkInTime || log.time}</td>
+                                <td className="px-5 py-3.5 text-xs text-foreground font-mono">
+                                    {log.checkOutTime ? (
+                                        <span className="text-muted-foreground">{log.checkOutTime} ({log.durationMinutes}m)</span>
+                                    ) : (
+                                        <span className="text-sky-500 font-bold">On Floor ({log.durationMinutes || 1}m)</span>
+                                    )}
+                                </td>
                                 <td className="px-5 py-3.5 text-xs capitalize">{log.method.replace('_', ' ')}</td>
-                                <td className="px-5 py-3.5"><StatusBadge status={log.passStatus} /></td>
+                                <td className="px-5 py-3.5">
+                                    {log.status === 'active_on_floor' ? (
+                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/10 text-sky-400 border border-sky-500/20">
+                                            <span className="h-1.5 w-1.5 rounded-full bg-sky-400 animate-ping" />
+                                            Active on Floor
+                                        </span>
+                                    ) : (
+                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                                            Completed
+                                        </span>
+                                    )}
+                                </td>
+                                <td className="px-5 py-3.5">
+                                    {log.status === 'active_on_floor' ? (
+                                        <SquircleButton
+                                            variant="glass"
+                                            size="sm"
+                                            className="text-xs text-rose-400 hover:text-rose-300 border-rose-500/30"
+                                            disabled={checkingOutId === log.id}
+                                            onClick={() => handleCheckOutAttendance(log.id)}
+                                        >
+                                            {checkingOutId === log.id ? 'Checking Out...' : 'Check Out'}
+                                        </SquircleButton>
+                                    ) : (
+                                        <span className="text-xs text-muted-foreground font-mono">—</span>
+                                    )}
+                                </td>
                             </tr>
                         ))}
                     </DataTable>
@@ -1279,6 +1496,40 @@ export default function Dashboard() {
                                 </SquircleButton>
                             </GlassCard>
                         ))}
+                    </div>
+
+                    {/* Parity with profile.php: Body Measurements & Anthropometric Ledger */}
+                    <div className="space-y-4 pt-6 border-t border-border">
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+                            <div>
+                                <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+                                    <Scale className="h-4 w-4 text-amber-500" />
+                                    <span>Body Measurements & Anthropometric Ledger</span>
+                                </h3>
+                                <p className="text-xs text-muted-foreground">Historical body weight, circumferences, and body fat tracking (Parity with profile.php).</p>
+                            </div>
+                            <SquircleButton variant="gold" size="sm" icon={Plus} onClick={() => setAddMeasurementOpen(true)}>
+                                Log New Measurement
+                            </SquircleButton>
+                        </div>
+
+                        <DataTable headers={['Date', 'Athlete', 'Weight (kg)', 'Body Fat %', 'Waist (cm)', 'Chest (cm)', 'Arms (cm)', 'Notes']}>
+                            {(liveDatabase?.measurements && liveDatabase.measurements.length > 0 ? liveDatabase.measurements : [
+                                { id: 1, recordedDate: '2026-11-10', memberName: 'Sarah Connor', weightKg: 82.5, bodyFatPercentage: 16.2, waistCm: 84.0, chestCm: 107.5, armsCm: 38.5, notes: 'Great 2.5kg drop; waist down 4cm.' },
+                                { id: 2, recordedDate: '2026-10-10', memberName: 'Sarah Connor', weightKg: 85.0, bodyFatPercentage: 18.5, waistCm: 88.0, chestCm: 106.0, armsCm: 37.5, notes: 'Baseline measurement at enrollment.' },
+                            ]).map((m: any) => (
+                                <tr key={m.id} className="hover:bg-muted/30 transition-colors">
+                                    <td className="px-5 py-3.5 font-mono text-xs text-muted-foreground">{m.recordedDate}</td>
+                                    <td className="px-5 py-3.5 font-semibold text-foreground">{m.memberName}</td>
+                                    <td className="px-5 py-3.5 font-mono font-bold text-xs text-amber-500">{m.weightKg} kg</td>
+                                    <td className="px-5 py-3.5 font-mono text-xs text-foreground">{m.bodyFatPercentage ? `${m.bodyFatPercentage}%` : '—'}</td>
+                                    <td className="px-5 py-3.5 font-mono text-xs text-foreground">{m.waistCm ? `${m.waistCm} cm` : '—'}</td>
+                                    <td className="px-5 py-3.5 font-mono text-xs text-foreground">{m.chestCm ? `${m.chestCm} cm` : '—'}</td>
+                                    <td className="px-5 py-3.5 font-mono text-xs text-foreground">{m.armsCm ? `${m.armsCm} cm` : '—'}</td>
+                                    <td className="px-5 py-3.5 text-xs text-muted-foreground max-w-xs truncate">{m.notes || '—'}</td>
+                                </tr>
+                            ))}
+                        </DataTable>
                     </div>
                 </div>
             )}
@@ -1427,7 +1678,7 @@ export default function Dashboard() {
                             {/* Section 1: Itemized Payment Ledger */}
                             <div className="space-y-3">
                                 <h3 className="text-sm font-bold text-foreground">Itemized Transaction Ledger</h3>
-                                <DataTable headers={['Receipt #', 'Member', 'Plan', 'Amount', 'Method', 'Date', 'Status']}>
+                                <DataTable headers={['Receipt #', 'Member', 'Plan', 'Amount', 'Method', 'Date', 'Status', 'Official Receipt']}>
                                     {paymentLedger.map((tx) => (
                                         <tr key={tx.id} className="hover:bg-muted/30 transition-colors">
                                             <td className="px-5 py-3.5 font-mono text-xs font-bold text-amber-600 dark:text-amber-400">{tx.receiptNo}</td>
@@ -1437,6 +1688,16 @@ export default function Dashboard() {
                                             <td className="px-5 py-3.5 text-xs">{tx.method}</td>
                                             <td className="px-5 py-3.5 text-xs text-muted-foreground">{tx.date}</td>
                                             <td className="px-5 py-3.5"><StatusBadge status={tx.status} /></td>
+                                            <td className="px-5 py-3.5">
+                                                <SquircleButton
+                                                    variant="glass"
+                                                    size="sm"
+                                                    icon={ReceiptIcon}
+                                                    onClick={() => window.open(`/receipt/${tx.bookingId || 1}`, '_blank')}
+                                                >
+                                                    View Receipt
+                                                </SquircleButton>
+                                            </td>
                                         </tr>
                                     ))}
                                 </DataTable>
@@ -1473,6 +1734,80 @@ export default function Dashboard() {
                             </div>
                         </>
                     )}
+                </div>
+            )}
+
+            {/* TAB: LOST & FOUND HUB (PARITY WITH lost-found.php) */}
+            {activeTab === 'lostfound' && (
+                <div className="space-y-6 animate-in fade-in duration-300">
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+                        <div>
+                            <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
+                                <Sparkles className="h-5 w-5 text-amber-500" />
+                                <span>Gym Floor Lost & Found Hub</span>
+                            </h2>
+                            <p className="text-xs text-muted-foreground">Log turned-in items, search reported possessions, and verify owner return signatures.</p>
+                        </div>
+                        <SquircleButton variant="gold" size="sm" icon={Plus} onClick={() => setAddLostFoundOpen(true)}>
+                            Report Found Item
+                        </SquircleButton>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <KpiWidget title="Total Items Logged" value={String(liveDatabase?.lostAndFound?.length ?? 2)} icon={Sparkles} accent="gold" description="Reported in facility" />
+                        <KpiWidget title="Awaiting Owner" value={String(liveDatabase?.lostAndFound?.filter((i: any) => i.status === 'found')?.length ?? 1)} icon={Clock} accent="cyan" description="Secured at front desk" />
+                        <KpiWidget title="Reunited / Claimed" value={String(liveDatabase?.lostAndFound?.filter((i: any) => i.status === 'claimed')?.length ?? 1)} icon={CheckCircle2} accent="neutral" description="Returned to owner" />
+                    </div>
+
+                    <DataTable headers={['Item', 'Category', 'Location Found', 'Date Reported', 'Turned In By', 'Status', 'Action']}>
+                        {(liveDatabase?.lostAndFound && liveDatabase.lostAndFound.length > 0 ? liveDatabase.lostAndFound : [
+                            { id: 1, itemName: 'Fitbit Charge 5 Black Band', category: 'Electronics', locationFound: 'Cardio Deck Treadmill 4', foundDate: '2026-11-09', status: 'found', reportedBy: 'Front Desk Staff', claimedByName: null },
+                            { id: 2, itemName: 'Nike 700ml Gym Shaker Bottle', category: 'Accessories', locationFound: "Men's Locker Room", foundDate: '2026-11-06', status: 'claimed', reportedBy: 'Pooja Sharma', claimedByName: 'Deepak Joshi' },
+                        ]).map((item: any) => (
+                            <tr key={item.id} className="hover:bg-muted/30 transition-colors">
+                                <td className="px-5 py-3.5 font-semibold text-foreground">
+                                    {item.itemName}
+                                    {item.description && <div className="text-[11px] text-muted-foreground font-normal">{item.description}</div>}
+                                </td>
+                                <td className="px-5 py-3.5">
+                                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-muted border border-border text-foreground">
+                                        {item.category}
+                                    </span>
+                                </td>
+                                <td className="px-5 py-3.5 text-xs text-muted-foreground">{item.locationFound}</td>
+                                <td className="px-5 py-3.5 font-mono text-xs text-muted-foreground">{item.foundDate}</td>
+                                <td className="px-5 py-3.5 text-xs text-muted-foreground">{item.reportedBy}</td>
+                                <td className="px-5 py-3.5">
+                                    {item.status === 'claimed' ? (
+                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                                            Claimed by {item.claimedByName || 'Owner'}
+                                        </span>
+                                    ) : (
+                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-500 border border-amber-500/20">
+                                            Unclaimed / At Desk
+                                        </span>
+                                    )}
+                                </td>
+                                <td className="px-5 py-3.5">
+                                    {item.status === 'found' ? (
+                                        <SquircleButton
+                                            variant="glass"
+                                            size="sm"
+                                            className="text-xs"
+                                            onClick={() => {
+                                                setClaimItemOpen(item);
+                                                setClaimantName('');
+                                            }}
+                                        >
+                                            Claim Item
+                                        </SquircleButton>
+                                    ) : (
+                                        <span className="text-xs font-mono text-muted-foreground">Reunited</span>
+                                    )}
+                                </td>
+                            </tr>
+                        ))}
+                    </DataTable>
                 </div>
             )}
 
@@ -1664,11 +1999,21 @@ export default function Dashboard() {
                     description="Owner-only review of manager refund request. Direct disbursal authority."
                     footer={
                         <div className="flex items-center justify-end gap-2 w-full">
-                            <SquircleButton variant="danger" icon={XCircle} onClick={() => setRefundActionOpen(null)}>
+                            <SquircleButton
+                                variant="danger"
+                                icon={XCircle}
+                                disabled={isSubmittingRefundAction}
+                                onClick={() => handleRefundAction('reject')}
+                            >
                                 Reject Refund
                             </SquircleButton>
-                            <SquircleButton variant="gold" icon={CheckCircle2} onClick={() => setRefundActionOpen(null)}>
-                                Approve & Disburse
+                            <SquircleButton
+                                variant="gold"
+                                icon={CheckCircle2}
+                                disabled={isSubmittingRefundAction}
+                                onClick={() => handleRefundAction('approve')}
+                            >
+                                {isSubmittingRefundAction ? 'Processing...' : 'Approve & Adjust Ledger'}
                             </SquircleButton>
                         </div>
                     }
@@ -1696,7 +2041,13 @@ export default function Dashboard() {
                         </div>
                         <div>
                             <label className="text-muted-foreground block mb-1">Owner Audit Note / Decision</label>
-                            <textarea placeholder="Document justification for approval or operational reason for rejection..." rows={3} className="w-full rounded-[12px] border border-border bg-background p-2.5 text-foreground" />
+                            <textarea
+                                value={ownerAuditNote}
+                                onChange={(e) => setOwnerAuditNote(e.target.value)}
+                                placeholder="Document justification for approval or operational reason for rejection..."
+                                rows={3}
+                                className="w-full rounded-[12px] border border-border bg-background p-2.5 text-foreground"
+                            />
                         </div>
                     </div>
                 </ModalSheet>
@@ -1838,6 +2189,35 @@ export default function Dashboard() {
                                     }}
                                 >
                                     Freeze Hold (Rule A)
+                                </SquircleButton>
+                            </div>
+                        )}
+
+                        {/* Financial Receipt & Refund Actions */}
+                        {selectedMember.bookingId && (
+                            <div className="pt-2 grid grid-cols-2 gap-2 border-t border-border">
+                                <SquircleButton
+                                    variant="glass"
+                                    size="sm"
+                                    icon={ReceiptIcon}
+                                    onClick={() => window.open(`/receipt/${selectedMember.bookingId}`, '_blank')}
+                                >
+                                    Tax Receipt
+                                </SquircleButton>
+                                <SquircleButton
+                                    variant="outline"
+                                    size="sm"
+                                    className="text-rose-400 hover:text-rose-300 border-rose-500/30"
+                                    onClick={() => {
+                                        setRequestRefundOpen({
+                                            bookingId: selectedMember.bookingId!,
+                                            memberName: selectedMember.name,
+                                            maxAmount: selectedMember.paidAmount || 1000,
+                                        });
+                                        setRefundRequestAmount(String(selectedMember.paidAmount || 1000));
+                                    }}
+                                >
+                                    Request Refund
                                 </SquircleButton>
                             </div>
                         )}
@@ -2074,6 +2454,308 @@ export default function Dashboard() {
                     </div>
                 </form>
             </ModalSheet>
+
+            {/* MODAL 9: REQUEST REFUND APPLICATION */}
+            {requestRefundOpen && (
+                <ModalSheet
+                    isOpen={!!requestRefundOpen}
+                    onClose={() => setRequestRefundOpen(null)}
+                    title={`Request Refund: ${requestRefundOpen.memberName}`}
+                    description="Submit membership refund case for Owner evaluation under Option A policy."
+                    footer={
+                        <div className="flex items-center justify-end gap-2 w-full">
+                            <SquircleButton variant="ghost" onClick={() => setRequestRefundOpen(null)}>Cancel</SquircleButton>
+                            <SquircleButton
+                                variant="gold"
+                                icon={CreditCard}
+                                disabled={isSubmittingRefundRequest}
+                                onClick={handleRequestRefundSubmit}
+                            >
+                                {isSubmittingRefundRequest ? 'Submitting...' : 'Submit Refund Case'}
+                            </SquircleButton>
+                        </div>
+                    }
+                >
+                    <form onSubmit={handleRequestRefundSubmit} className="space-y-4 text-xs">
+                        <div className="p-3 rounded-[12px] bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 space-y-1">
+                            <div className="font-bold flex items-center gap-1.5">
+                                <Shield className="h-4 w-4" /> Option A Governance Notice
+                            </div>
+                            <p className="text-[11px] text-muted-foreground">
+                                All refunds must be audited and authorized by an executive gym owner. Requested amount cannot exceed the verified paid balance of ₹{requestRefundOpen.maxAmount.toLocaleString()}.
+                            </p>
+                        </div>
+
+                        <div>
+                            <label className="text-muted-foreground block mb-1">Refund Amount (₹)</label>
+                            <input
+                                type="number"
+                                min="1"
+                                max={requestRefundOpen.maxAmount}
+                                value={refundRequestAmount}
+                                onChange={(e) => setRefundRequestAmount(e.target.value)}
+                                className="w-full rounded-[12px] border border-border bg-background px-3 py-2 font-mono text-base font-bold text-foreground"
+                            />
+                        </div>
+
+                        <div>
+                            <label className="text-muted-foreground block mb-1">Reason for Refund Application</label>
+                            <textarea
+                                rows={3}
+                                value={refundRequestReason}
+                                onChange={(e) => setRefundRequestReason(e.target.value)}
+                                placeholder="State member medical reason, relocation, or administrative cause..."
+                                className="w-full rounded-[12px] border border-border bg-background p-2.5 text-foreground"
+                                required
+                            />
+                        </div>
+                    </form>
+                </ModalSheet>
+            )}
+
+            {/* MODAL 10: LOG BODY MEASUREMENT RECORD */}
+            {addMeasurementOpen && (
+                <ModalSheet
+                    isOpen={addMeasurementOpen}
+                    onClose={() => setAddMeasurementOpen(false)}
+                    title="Log Anthropometric Measurement"
+                    description="Record weight, circumferences, and body fat percentage (Parity with profile.php)."
+                    footer={
+                        <div className="flex items-center justify-end gap-2 w-full">
+                            <SquircleButton variant="ghost" onClick={() => setAddMeasurementOpen(false)}>Cancel</SquircleButton>
+                            <SquircleButton
+                                variant="gold"
+                                icon={Scale}
+                                disabled={isSubmittingMeasurement}
+                                onClick={handleMeasurementSubmit}
+                            >
+                                {isSubmittingMeasurement ? 'Saving...' : 'Save Measurement'}
+                            </SquircleButton>
+                        </div>
+                    }
+                >
+                    <form onSubmit={handleMeasurementSubmit} className="space-y-4 text-xs">
+                        <div className="grid grid-cols-3 gap-3">
+                            <div>
+                                <label className="text-muted-foreground block mb-1">Weight (kg)*</label>
+                                <input
+                                    type="number"
+                                    step="0.1"
+                                    min="20"
+                                    max="350"
+                                    value={measureWeight}
+                                    onChange={(e) => setMeasureWeight(e.target.value)}
+                                    className="w-full rounded-[12px] border border-border bg-background px-3 py-2 font-mono font-bold text-foreground"
+                                    required
+                                />
+                            </div>
+                            <div>
+                                <label className="text-muted-foreground block mb-1">Height (cm)</label>
+                                <input
+                                    type="number"
+                                    step="0.5"
+                                    value={measureHeight}
+                                    onChange={(e) => setMeasureHeight(e.target.value)}
+                                    className="w-full rounded-[12px] border border-border bg-background px-3 py-2 font-mono text-foreground"
+                                />
+                            </div>
+                            <div>
+                                <label className="text-muted-foreground block mb-1">Body Fat %</label>
+                                <input
+                                    type="number"
+                                    step="0.1"
+                                    value={measureBodyFat}
+                                    onChange={(e) => setMeasureBodyFat(e.target.value)}
+                                    className="w-full rounded-[12px] border border-border bg-background px-3 py-2 font-mono text-foreground"
+                                />
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            <div>
+                                <label className="text-muted-foreground block mb-1">Waist (cm)</label>
+                                <input
+                                    type="number"
+                                    step="0.5"
+                                    value={measureWaist}
+                                    onChange={(e) => setMeasureWaist(e.target.value)}
+                                    className="w-full rounded-[10px] border border-border bg-background px-2.5 py-1.5 font-mono text-foreground"
+                                />
+                            </div>
+                            <div>
+                                <label className="text-muted-foreground block mb-1">Chest (cm)</label>
+                                <input
+                                    type="number"
+                                    step="0.5"
+                                    value={measureChest}
+                                    onChange={(e) => setMeasureChest(e.target.value)}
+                                    className="w-full rounded-[10px] border border-border bg-background px-2.5 py-1.5 font-mono text-foreground"
+                                />
+                            </div>
+                            <div>
+                                <label className="text-muted-foreground block mb-1">Hips (cm)</label>
+                                <input
+                                    type="number"
+                                    step="0.5"
+                                    value={measureHips}
+                                    onChange={(e) => setMeasureHips(e.target.value)}
+                                    className="w-full rounded-[10px] border border-border bg-background px-2.5 py-1.5 font-mono text-foreground"
+                                />
+                            </div>
+                            <div>
+                                <label className="text-muted-foreground block mb-1">Arms (cm)</label>
+                                <input
+                                    type="number"
+                                    step="0.5"
+                                    value={measureArms}
+                                    onChange={(e) => setMeasureArms(e.target.value)}
+                                    className="w-full rounded-[10px] border border-border bg-background px-2.5 py-1.5 font-mono text-foreground"
+                                />
+                            </div>
+                        </div>
+
+                        <div>
+                            <label className="text-muted-foreground block mb-1">Physique Notes & Observations</label>
+                            <textarea
+                                rows={2}
+                                value={measureNotes}
+                                onChange={(e) => setMeasureNotes(e.target.value)}
+                                placeholder="Diet adherence, caliper pinches, trainer comments..."
+                                className="w-full rounded-[12px] border border-border bg-background p-2.5 text-foreground"
+                            />
+                        </div>
+                    </form>
+                </ModalSheet>
+            )}
+
+            {/* MODAL 11: REPORT LOST OR FOUND ITEM */}
+            {addLostFoundOpen && (
+                <ModalSheet
+                    isOpen={addLostFoundOpen}
+                    onClose={() => setAddLostFoundOpen(false)}
+                    title="Report Found Item to Front Desk"
+                    description="Log misplaced belongings found on gym floor or locker rooms (Parity with lost-found.php)."
+                    footer={
+                        <div className="flex items-center justify-end gap-2 w-full">
+                            <SquircleButton variant="ghost" onClick={() => setAddLostFoundOpen(false)}>Cancel</SquircleButton>
+                            <SquircleButton
+                                variant="gold"
+                                icon={Sparkles}
+                                disabled={isSubmittingLost}
+                                onClick={handleLostFoundSubmit}
+                            >
+                                {isSubmittingLost ? 'Publishing...' : 'Log Item'}
+                            </SquircleButton>
+                        </div>
+                    }
+                >
+                    <form onSubmit={handleLostFoundSubmit} className="space-y-4 text-xs">
+                        <div>
+                            <label className="text-muted-foreground block mb-1">Item Name*</label>
+                            <input
+                                type="text"
+                                placeholder="e.g. Apple Watch Series 8, Black Nike Bottle"
+                                value={lostItemName}
+                                onChange={(e) => setLostItemName(e.target.value)}
+                                className="w-full rounded-[12px] border border-border bg-background px-3 py-2 font-semibold text-foreground"
+                                required
+                            />
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3">
+                            <div>
+                                <label className="text-muted-foreground block mb-1">Category</label>
+                                <select
+                                    value={lostCategory}
+                                    onChange={(e) => setLostCategory(e.target.value)}
+                                    className="w-full rounded-[12px] border border-border bg-background px-3 py-2 text-foreground"
+                                >
+                                    <option value="Electronics">Electronics</option>
+                                    <option value="Accessories">Accessories</option>
+                                    <option value="Apparel">Apparel & Footwear</option>
+                                    <option value="Shaker Bottle">Shaker Bottle</option>
+                                    <option value="Keys & Wallet">Keys & Wallet</option>
+                                    <option value="Other">Other</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label className="text-muted-foreground block mb-1">Location Found*</label>
+                                <input
+                                    type="text"
+                                    placeholder="e.g. Cardio Deck Treadmill 4"
+                                    value={lostLocation}
+                                    onChange={(e) => setLostLocation(e.target.value)}
+                                    className="w-full rounded-[12px] border border-border bg-background px-3 py-2 text-foreground"
+                                    required
+                                />
+                            </div>
+                        </div>
+
+                        <div>
+                            <label className="text-muted-foreground block mb-1">Date Found</label>
+                            <input
+                                type="date"
+                                value={lostDate}
+                                onChange={(e) => setLostDate(e.target.value)}
+                                className="w-full rounded-[12px] border border-border bg-background px-3 py-2 font-mono text-foreground"
+                            />
+                        </div>
+
+                        <div>
+                            <label className="text-muted-foreground block mb-1">Description & Distinguishing Features</label>
+                            <textarea
+                                rows={2}
+                                value={lostDescription}
+                                onChange={(e) => setLostDescription(e.target.value)}
+                                placeholder="Color, scratches, brands, lock combination if any..."
+                                className="w-full rounded-[12px] border border-border bg-background p-2.5 text-foreground"
+                            />
+                        </div>
+                    </form>
+                </ModalSheet>
+            )}
+
+            {/* MODAL 12: CLAIM LOST & FOUND ITEM */}
+            {claimItemOpen && (
+                <ModalSheet
+                    isOpen={!!claimItemOpen}
+                    onClose={() => setClaimItemOpen(null)}
+                    title={`Claim Belonging: ${claimItemOpen.itemName}`}
+                    description="Verify member identity and sign off on returned item handover."
+                    footer={
+                        <div className="flex items-center justify-end gap-2 w-full">
+                            <SquircleButton variant="ghost" onClick={() => setClaimItemOpen(null)}>Cancel</SquircleButton>
+                            <SquircleButton
+                                variant="gold"
+                                icon={CheckCircle2}
+                                disabled={isSubmittingClaim}
+                                onClick={handleClaimSubmit}
+                            >
+                                {isSubmittingClaim ? 'Handing Over...' : 'Confirm Handover & Reunited'}
+                            </SquircleButton>
+                        </div>
+                    }
+                >
+                    <form onSubmit={handleClaimSubmit} className="space-y-4 text-xs">
+                        <div className="p-3 rounded-[12px] bg-muted/40 border border-border space-y-1">
+                            <div className="font-semibold text-foreground">{claimItemOpen.itemName}</div>
+                            <div className="text-[11px] text-muted-foreground">Found at: {claimItemOpen.locationFound} on {claimItemOpen.foundDate}</div>
+                        </div>
+
+                        <div>
+                            <label className="text-muted-foreground block mb-1">Owner / Claimant Full Name*</label>
+                            <input
+                                type="text"
+                                placeholder="e.g. Deepak Joshi"
+                                value={claimantName}
+                                onChange={(e) => setClaimantName(e.target.value)}
+                                className="w-full rounded-[12px] border border-border bg-background px-3 py-2 font-semibold text-foreground"
+                                required
+                            />
+                        </div>
+                    </form>
+                </ModalSheet>
+            )}
         </PortalLayout>
     );
 }
