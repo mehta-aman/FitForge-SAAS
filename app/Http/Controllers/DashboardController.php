@@ -276,6 +276,68 @@ class DashboardController extends Controller
             'notes' => $m->notes,
         ]);
 
+        // 10. Member-Specific Live Pass & Day-Specific Workout (Step 8: Member Glass Portal)
+        $memberPass = null;
+        $dayWorkout = null;
+
+        if ($user && ($user->role === 'member' || request()->query('view_as') === 'member')) {
+            $memberBooking = Booking::withoutTenant()
+                ->where('user_id', $user->id)
+                ->with(['package', 'freezes'])
+                ->orderByRaw("CASE status WHEN 'active' THEN 1 WHEN 'frozen' THEN 2 WHEN 'scheduled' THEN 3 WHEN 'pending' THEN 4 ELSE 5 END")
+                ->orderBy('expire_date', 'desc')
+                ->first();
+
+            $profile = $user->memberProfile;
+
+            if ($memberBooking) {
+                $exp = Carbon::parse($memberBooking->expire_date);
+                $daysRemaining = max(0, (int) ceil(Carbon::now()->diffInDays($exp, false)));
+
+                $memberPass = [
+                    'id' => $memberBooking->id,
+                    'bookingNumber' => $memberBooking->booking_number,
+                    'status' => $memberBooking->status,
+                    'planName' => $memberBooking->package?->package_name ?? 'Athletic Membership Pass',
+                    'startDate' => Carbon::parse($memberBooking->start_date)->format('d M Y'),
+                    'expiryDate' => $exp->format('d M Y'),
+                    'daysRemaining' => $daysRemaining,
+                    'paidAmount' => (float) $memberBooking->paid_amount,
+                    'balanceDue' => (float) $memberBooking->balance_due,
+                    'totalAmount' => (float) $memberBooking->total_amount,
+                    'paymentStatus' => $memberBooking->payment_status,
+                    'memberCode' => $profile?->member_code ?? 'FF-' . str_pad((string) $user->id, 5, '0', STR_PAD_LEFT),
+                    'qrToken' => $profile?->qr_checkin_token ?? 'QR-TOKEN-' . $user->id,
+                ];
+            }
+
+            // Day-specific workout routine (e.g. Monday: Push, Tuesday: Pull, Wednesday: Legs, etc.)
+            $dayOfWeek = Carbon::now()->format('l'); // e.g. "Wednesday"
+            $daySplits = [
+                'Monday' => ['name' => 'Push Strength & Hypertrophy A', 'focus' => 'Chest, Shoulders & Triceps', 'duration' => '55 mins'],
+                'Tuesday' => ['name' => 'Pull Posterior Power B', 'focus' => 'Back, Rear Delts & Biceps', 'duration' => '50 mins'],
+                'Wednesday' => ['name' => 'Legs & Core Kinetic Power', 'focus' => 'Quads, Hamstrings, Glutes & Abs', 'duration' => '60 mins'],
+                'Thursday' => ['name' => 'Upper Body Hypertrophy Split', 'focus' => 'Incline Chest & Upper Back Lat Width', 'duration' => '45 mins'],
+                'Friday' => ['name' => 'Posterior Chain & Arms Volume', 'focus' => 'Deadlifts, Hamstrings & Bicep/Tricep Supersets', 'duration' => '55 mins'],
+                'Saturday' => ['name' => 'Athletic Functional Conditioning', 'focus' => 'Kettlebell Complexes, Core & Sled Pushes', 'duration' => '40 mins'],
+                'Sunday' => ['name' => 'Active Recovery & Mobility', 'focus' => 'Hip Openers, Foam Rolling & Core Stability', 'duration' => '30 mins'],
+            ];
+
+            $split = $daySplits[$dayOfWeek] ?? $daySplits['Monday'];
+            $dayWorkout = [
+                'day' => $dayOfWeek,
+                'splitName' => $split['name'],
+                'focus' => $split['focus'],
+                'duration' => $split['duration'],
+                'exercises' => [
+                    ['id' => 'ex-1', 'name' => 'Barbell Bench Press (Heavy Work)', 'sets' => '4 Sets × 8 Reps', 'weight' => '80 kg', 'target' => 'Pectoralis Major'],
+                    ['id' => 'ex-2', 'name' => 'Incline Dumbbell Hex Press', 'sets' => '3 Sets × 10 Reps', 'weight' => '28 kg', 'target' => 'Upper Chest'],
+                    ['id' => 'ex-3', 'name' => 'Overhead Standing Military Press', 'sets' => '3 Sets × 8 Reps', 'weight' => '50 kg', 'target' => 'Anterior Deltoids'],
+                    ['id' => 'ex-4', 'name' => 'Tricep Dual Cable Rope Pushdown', 'sets' => '3 Sets × 12 Reps', 'weight' => '32 kg', 'target' => 'Triceps Lateral Head'],
+                ],
+            ];
+        }
+
         return Inertia::render('dashboard', [
             'liveDatabase' => [
                 'gym' => $gym,
@@ -300,6 +362,8 @@ class DashboardController extends Controller
                 'exercises' => $exercises,
                 'lostAndFound' => $lostAndFound,
                 'measurements' => $measurements,
+                'memberPass' => $memberPass,
+                'dayWorkout' => $dayWorkout,
                 'reconciliation' => $reconciliation,
                 'managers' => $managers,
                 'canViewGrossFinancials' => $canViewGrossFinancials,

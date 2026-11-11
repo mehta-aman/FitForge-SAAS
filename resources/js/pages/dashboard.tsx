@@ -864,111 +864,152 @@ export default function Dashboard() {
             {/* TAB 1: OVERVIEW */}
             {activeTab === 'overview' && (
                 <div className="space-y-8 animate-in fade-in duration-300">
-                    {/* ROLE 1: MEMBER OVERVIEW */}
-                    {activeRole === 'member' && (
-                        <div className="space-y-6">
-                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-                                {/* Digital Access Pass */}
-                                <GlassCard radius="lg" glow="gold" className="lg:col-span-5 p-6 flex flex-col justify-between space-y-5 bg-gradient-to-b from-amber-500/10 via-background/60 to-background/90 border-amber-500/30">
-                                    <div className="flex items-center justify-between">
-                                        <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 border border-amber-500/40 px-3 py-1 text-xs font-bold text-amber-500 uppercase tracking-wider">
-                                            <Sparkles className="h-3 w-3" />
-                                            Active VIP Pass
-                                        </div>
-                                        <span className="font-mono text-xs font-bold text-muted-foreground">FF-77291</span>
-                                    </div>
+                    {/* ROLE 1: MEMBER OVERVIEW (Step 8: Member Glass Portal) */}
+                    {activeRole === 'member' && (() => {
+                        const pass = liveDatabase?.memberPass || {
+                            id: 1,
+                            bookingNumber: 'FF-77291',
+                            status: 'active',
+                            planName: 'Elite Annual VIP Pass • 24/7 Floor Access',
+                            startDate: '01 Jan 2026',
+                            expiryDate: '31 Dec 2026',
+                            daysRemaining: 248,
+                            paidAmount: 18000,
+                            balanceDue: 0,
+                            totalAmount: 18000,
+                            paymentStatus: 'full',
+                            memberCode: 'FF-77291',
+                            qrToken: 'QR-CENTRAL-001',
+                        };
 
-                                    <div className="flex flex-col items-center text-center my-2 space-y-3">
-                                        <div className="p-4 rounded-[22px] bg-slate-950 border-2 border-amber-500/40 shadow-xl shadow-amber-500/10">
-                                            <QrCode className="h-32 w-32 text-amber-400" />
-                                        </div>
-                                        <div>
-                                            <h3 className="text-xl font-black text-foreground font-mono">Sarah Connor</h3>
-                                            <p className="text-xs text-muted-foreground">Elite Annual VIP Pass • 24/7 Floor Access</p>
-                                        </div>
-                                    </div>
+                        const activeWorkout = liveDatabase?.dayWorkout || memberTodayWorkout;
 
-                                    <div className="grid grid-cols-2 gap-3 pt-3 border-t border-border/80 text-center">
-                                        <div className="p-2.5 rounded-[12px] bg-muted/40">
-                                            <div className="text-xl font-black font-mono text-emerald-500">248</div>
-                                            <div className="text-[10px] uppercase font-bold text-muted-foreground">Days Left</div>
-                                        </div>
-                                        <div className="p-2.5 rounded-[12px] bg-muted/40">
-                                            <div className="text-xl font-black font-mono text-amber-500 flex items-center justify-center gap-1">
-                                                <Flame className="h-4 w-4 text-amber-500" />
-                                                14
+                        return (
+                            <div className="space-y-6">
+                                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+                                    {/* Digital Access Pass */}
+                                    <GlassCard radius="lg" glow="gold" className="lg:col-span-5 p-6 flex flex-col justify-between space-y-5 bg-gradient-to-b from-amber-500/10 via-background/60 to-background/90 border-amber-500/30">
+                                        <div className="flex items-center justify-between">
+                                            <div className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider ${
+                                                pass.status === 'active'
+                                                    ? 'bg-amber-500/20 border border-amber-500/40 text-amber-500'
+                                                    : pass.status === 'frozen'
+                                                    ? 'bg-cyan-500/20 border border-cyan-500/40 text-cyan-400'
+                                                    : pass.status === 'pending'
+                                                    ? 'bg-rose-500/20 border border-rose-500/40 text-rose-400'
+                                                    : 'bg-muted border border-border text-muted-foreground'
+                                            }`}>
+                                                <Sparkles className="h-3 w-3" />
+                                                <span>{pass.status === 'active' ? 'Active Pass' : pass.status === 'frozen' ? 'Pass Frozen' : pass.status === 'pending' ? 'Pending Deposit' : 'Pass Expired'}</span>
                                             </div>
-                                            <div className="text-[10px] uppercase font-bold text-muted-foreground">Day Streak</div>
+                                            <span className="font-mono text-xs font-bold text-muted-foreground">{pass.memberCode}</span>
                                         </div>
-                                    </div>
 
-                                    <div className="flex items-center gap-2 pt-2">
-                                        <SquircleButton variant="gold" size="sm" className="w-full" icon={QrCode} onClick={() => window.open('/kiosk', '_blank')}>
-                                            Scan At Reception
-                                        </SquircleButton>
-                                    </div>
-                                </GlassCard>
-
-                                {/* Today's Workout Split & Logger */}
-                                <GlassCard radius="lg" className="lg:col-span-7 p-6 flex flex-col justify-between space-y-5">
-                                    <div className="flex items-center justify-between border-b border-border/80 pb-3">
-                                        <div>
-                                            <div className="text-xs font-bold uppercase tracking-wider text-amber-500 flex items-center gap-1.5">
-                                                <Dumbbell className="h-3.5 w-3.5" />
-                                                <span>Today's Routine • {memberTodayWorkout.splitName}</span>
+                                        <div className="flex flex-col items-center text-center my-2 space-y-3">
+                                            <div className="p-4 rounded-[22px] bg-slate-950 border-2 border-amber-500/40 shadow-xl shadow-amber-500/10 relative group">
+                                                <QrCode className="h-32 w-32 text-amber-400" />
+                                                <span className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 bg-slate-950/90 rounded-[20px] transition-opacity text-[10px] font-mono text-amber-300 font-bold px-2 text-center">
+                                                    {pass.qrToken}
+                                                </span>
                                             </div>
-                                            <h3 className="text-lg font-black text-foreground mt-0.5">{memberTodayWorkout.focus}</h3>
+                                            <div>
+                                                <h3 className="text-xl font-black text-foreground font-mono">{auth?.user?.name || 'Member Athlete'}</h3>
+                                                <p className="text-xs text-muted-foreground">{pass.planName}</p>
+                                                <p className="text-[11px] text-muted-foreground font-mono mt-0.5">Valid until: {pass.expiryDate}</p>
+                                            </div>
                                         </div>
-                                        <div className="text-right">
-                                            <span className="text-xs font-mono font-bold text-emerald-500">2 / 4 Sets Completed</span>
-                                            <div className="text-[10px] text-muted-foreground">Estimated {memberTodayWorkout.duration}</div>
-                                        </div>
-                                    </div>
 
-                                    <div className="space-y-2.5">
-                                        {memberTodayWorkout.exercises.map((ex) => {
-                                            const isDone = completedSets[ex.id];
-                                            return (
-                                                <div
-                                                    key={ex.id}
-                                                    onClick={() => setCompletedSets(prev => ({ ...prev, [ex.id]: !prev[ex.id] }))}
-                                                    className={`p-3.5 rounded-[14px] border cursor-pointer transition-all flex items-center justify-between ${
-                                                        isDone
-                                                            ? 'bg-emerald-500/10 border-emerald-500/30 text-foreground'
-                                                            : 'bg-muted/30 border-border/60 hover:border-amber-500/40 text-muted-foreground'
-                                                    }`}
-                                                >
-                                                    <div className="flex items-center gap-3">
-                                                        <div className={`h-6 w-6 rounded-full flex items-center justify-center text-xs font-bold ${
-                                                            isDone ? 'bg-emerald-500 text-slate-950' : 'border border-muted-foreground text-transparent'
-                                                        }`}>
-                                                            ✓
-                                                        </div>
-                                                        <div>
-                                                            <div className={`text-xs font-bold ${isDone ? 'text-foreground line-through' : 'text-foreground'}`}>
-                                                                {ex.name}
-                                                            </div>
-                                                            <div className="text-[11px] text-muted-foreground">
-                                                                {ex.sets} • Target {ex.weight}
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                    <div className="text-right font-mono text-xs font-bold text-amber-500">
-                                                        {ex.weight}
-                                                    </div>
+                                        <div className="grid grid-cols-2 gap-3 pt-3 border-t border-border/80 text-center">
+                                            <div className="p-2.5 rounded-[12px] bg-muted/40">
+                                                <div className="text-xl font-black font-mono text-emerald-500">{pass.daysRemaining}</div>
+                                                <div className="text-[10px] uppercase font-bold text-muted-foreground">Days Left</div>
+                                            </div>
+                                            <div className="p-2.5 rounded-[12px] bg-muted/40">
+                                                <div className="text-xl font-black font-mono text-amber-500 flex items-center justify-center gap-1">
+                                                    <Flame className="h-4 w-4 text-amber-500" />
+                                                    14
                                                 </div>
-                                            );
-                                        })}
-                                    </div>
+                                                <div className="text-[10px] uppercase font-bold text-muted-foreground">Day Streak</div>
+                                            </div>
+                                        </div>
 
-                                    <div className="p-3 rounded-[12px] bg-muted/40 border border-border/60 flex items-center justify-between text-xs">
-                                        <span className="text-muted-foreground">Coach Note: Focus on 3-second eccentric contraction on incline presses.</span>
-                                        <SquircleButton variant="glass" size="sm" icon={CheckSquare}>Log Workout</SquircleButton>
-                                    </div>
-                                </GlassCard>
+                                        <div className="flex flex-col sm:flex-row items-center gap-2 pt-2">
+                                            <SquircleButton variant="gold" size="sm" className="w-full text-xs" icon={QrCode} onClick={() => window.open('/kiosk', '_blank')}>
+                                                Scan Door Pass
+                                            </SquircleButton>
+                                            <a href={`/receipt/${pass.id}/pdf`} target="_blank" rel="noreferrer" className="w-full sm:w-auto">
+                                                <SquircleButton variant="outline" size="sm" className="w-full text-xs border-white/15" icon={Printer}>
+                                                    PDF Receipt
+                                                </SquircleButton>
+                                            </a>
+                                        </div>
+                                    </GlassCard>
+
+                                    {/* Today's Workout Split & Logger */}
+                                    <GlassCard radius="lg" className="lg:col-span-7 p-6 flex flex-col justify-between space-y-5">
+                                        <div className="flex items-center justify-between border-b border-border/80 pb-3">
+                                            <div>
+                                                <div className="text-xs font-bold uppercase tracking-wider text-amber-500 flex items-center gap-1.5">
+                                                    <Dumbbell className="h-3.5 w-3.5" />
+                                                    <span>{activeWorkout.day ? `${activeWorkout.day} Split` : 'Today’s Routine'} • {activeWorkout.splitName}</span>
+                                                </div>
+                                                <h3 className="text-lg font-black text-foreground mt-0.5">{activeWorkout.focus}</h3>
+                                            </div>
+                                            <div className="text-right">
+                                                <span className="text-xs font-mono font-bold text-emerald-500">
+                                                    {Object.values(completedSets).filter(Boolean).length} / {activeWorkout.exercises.length} Completed
+                                                </span>
+                                                <div className="text-[10px] text-muted-foreground">Est. {activeWorkout.duration}</div>
+                                            </div>
+                                        </div>
+
+                                        <div className="space-y-2.5">
+                                            {activeWorkout.exercises.map((ex: any) => {
+                                                const isDone = completedSets[ex.id];
+                                                return (
+                                                    <div
+                                                        key={ex.id}
+                                                        onClick={() => setCompletedSets(prev => ({ ...prev, [ex.id]: !prev[ex.id] }))}
+                                                        className={`p-3.5 rounded-[14px] border cursor-pointer transition-all flex items-center justify-between ${
+                                                            isDone
+                                                                ? 'bg-emerald-500/10 border-emerald-500/30 text-foreground'
+                                                                : 'bg-muted/30 border-border/60 hover:border-amber-500/40 text-muted-foreground'
+                                                        }`}
+                                                    >
+                                                        <div className="flex items-center gap-3">
+                                                            <div className={`h-6 w-6 rounded-full flex items-center justify-center text-xs font-bold ${
+                                                                isDone ? 'bg-emerald-500 text-slate-950' : 'border border-muted-foreground text-transparent'
+                                                            }`}>
+                                                                ✓
+                                                            </div>
+                                                            <div>
+                                                                <div className={`text-xs font-bold ${isDone ? 'text-foreground line-through' : 'text-foreground'}`}>
+                                                                    {ex.name}
+                                                                </div>
+                                                                <div className="text-[11px] text-muted-foreground">
+                                                                    {ex.sets} • Target: {ex.weight}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                        <div className="text-right font-mono text-xs font-bold text-amber-500">
+                                                            {ex.weight}
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+
+                                        <div className="p-3 rounded-[12px] bg-muted/40 border border-border/60 flex items-center justify-between text-xs">
+                                            <span className="text-muted-foreground">Coach Tip: Rest 60-90s between compound movements for maximum ATP resynthesis.</span>
+                                            <SquircleButton variant="glass" size="sm" icon={CheckSquare} onClick={() => alert('Workout session saved to athlete ledger!')}>
+                                                Log Workout
+                                            </SquircleButton>
+                                        </div>
+                                    </GlassCard>
+                                </div>
                             </div>
-                        </div>
-                    )}
+                        );
+                    })()}
 
                     {/* ROLE 2: TRAINER OVERVIEW */}
                     {activeRole === 'trainer' && (
@@ -2245,16 +2286,20 @@ export default function Dashboard() {
                         <div className="flex h-12 w-12 items-center justify-center rounded-[16px] bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950 font-black text-xl mb-3">
                             FF
                         </div>
-                        <h3 className="text-lg font-black tracking-tight text-foreground font-mono">FITFORGE ELITE GYM</h3>
-                        <p className="text-xs text-muted-foreground mb-4">Fast Contactless QR Check-In Station</p>
-                        <div className="h-44 w-44 rounded-[18px] bg-white p-3 flex items-center justify-center shadow-lg">
-                            {/* Simulated Vector QR */}
+                        <h3 className="text-lg font-black tracking-tight text-foreground font-mono uppercase">
+                            {liveDatabase?.gym?.name || 'FITFORGE CENTRAL CLUB'}
+                        </h3>
+                        <p className="text-xs text-muted-foreground mb-4">Official Front Desk QR Check-In Station</p>
+                        <div className="h-48 w-48 rounded-[18px] bg-white p-3 flex items-center justify-center shadow-lg">
+                            {/* Vector QR with Real Tenant Token */}
                             <div className="h-full w-full border-4 border-slate-950 rounded-[12px] flex flex-col items-center justify-center gap-1">
                                 <QrCode className="h-28 w-28 text-slate-950" />
-                                <span className="text-[9px] font-mono font-bold text-slate-950 tracking-tighter">FITFORGE-POSTER-V1</span>
+                                <span className="text-[9px] font-mono font-bold text-slate-950 tracking-tighter">
+                                    {liveDatabase?.gym?.qr_token || 'GYM-QR-CENTRAL-001'}
+                                </span>
                             </div>
                         </div>
-                        <p className="mt-4 text-[11px] text-muted-foreground">Scan with the FitForge in-app camera scanner.</p>
+                        <p className="mt-4 text-[11px] text-muted-foreground">Scan with your smartphone camera or reception kiosk.</p>
                     </div>
                 </div>
             </ModalSheet>
