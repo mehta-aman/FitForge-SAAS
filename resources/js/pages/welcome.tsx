@@ -102,19 +102,23 @@ export default function Welcome() {
 
                     {/* Navigation Links */}
                     <nav className="hidden md:flex items-center gap-6 text-xs font-semibold text-muted-foreground">
-                        <a href="#memberships" className="hover:text-foreground transition-colors">
-                            Membership Plans
+                        <Link href="/register-gym" className="text-amber-500 hover:text-amber-400 font-bold flex items-center gap-1 transition-colors">
+                            <Building2 className="h-3.5 w-3.5" />
+                            <span>Register Gym (SaaS)</span>
+                        </Link>
+                        <a href="#saas-pricing" className="hover:text-foreground transition-colors">
+                            Software Pricing
                         </a>
-                        <a href="#hours" className="hover:text-foreground transition-colors">
-                            Facility Hours
+                        <a href="#memberships" className="hover:text-foreground transition-colors">
+                            Club Passes
                         </a>
                         <Link href="/kiosk" className="hover:text-foreground transition-colors flex items-center gap-1">
                             <QrCode className="h-3.5 w-3.5 text-amber-500" />
                             <span>Reception Kiosk</span>
                         </Link>
-                        <Link href="/design-system" className="hover:text-foreground transition-colors flex items-center gap-1">
-                            <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-                            <span>Design System</span>
+                        <Link href="/super-admin/gyms" className="hover:text-foreground transition-colors flex items-center gap-1">
+                            <Shield className="h-3.5 w-3.5 text-purple-400" />
+                            <span>Super Admin</span>
                         </Link>
                     </nav>
 
@@ -122,9 +126,15 @@ export default function Welcome() {
                     <div className="flex items-center gap-3">
                         <ThemeToggle variant="compact" />
 
+                        <Link href="/register-gym" className="hidden sm:inline-flex">
+                            <SquircleButton variant="gold" size="sm" icon={Building2}>
+                                Register Gym
+                            </SquircleButton>
+                        </Link>
+
                         {auth?.user ? (
                             <Link href={dashboard()}>
-                                <SquircleButton variant="gold" size="sm" icon={Activity}>
+                                <SquircleButton variant="glass" size="sm" icon={Activity}>
                                     Dashboard
                                 </SquircleButton>
                             </Link>
@@ -136,8 +146,8 @@ export default function Welcome() {
                                     </SquircleButton>
                                 </Link>
                                 <Link href={register()}>
-                                    <SquircleButton variant="gold" size="sm" icon={ArrowRight}>
-                                        Join Now
+                                    <SquircleButton variant="outline" size="sm" icon={ArrowRight}>
+                                        Join Club
                                     </SquircleButton>
                                 </Link>
                             </div>
@@ -203,6 +213,105 @@ export default function Welcome() {
                             <GlassCard radius="md" className="p-4 text-center space-y-1">
                                 <div className="text-2xl sm:text-3xl font-black text-foreground font-mono">7 Days</div>
                                 <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Facility Access</div>
+                            </GlassCard>
+                        </div>
+                    </div>
+                </section>
+
+                {/* FitForge SaaS Platform Pricing Section */}
+                <section id="saas-pricing" className="py-16 sm:py-20 border-b border-border/60 bg-gradient-to-b from-transparent via-amber-500/[0.02] to-transparent">
+                    <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+                        <div className="text-center max-w-2xl mx-auto mb-12 space-y-3">
+                            <span className="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-amber-500/10 text-amber-400 border border-amber-500/20 inline-block">
+                                SaaS Platform Plans for Gym Owners
+                            </span>
+                            <h2 className="text-3xl font-black tracking-tight text-foreground font-mono sm:text-4xl">
+                                FITFORGE COMMERCIAL LICENSING
+                            </h2>
+                            <p className="text-xs sm:text-sm text-muted-foreground">
+                                Scale your gym facility with dedicated subdomain routing, contactless reception kiosks, member glass portals, and Option A financial shields.
+                            </p>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-6xl mx-auto">
+                            {/* Starter Club */}
+                            <GlassCard className="p-6 sm:p-8 border-white/10 flex flex-col justify-between">
+                                <div className="space-y-4">
+                                    <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Starter Club</span>
+                                    <div className="flex items-baseline gap-1">
+                                        <span className="text-3xl sm:text-4xl font-black font-mono">₹3,999</span>
+                                        <span className="text-xs text-muted-foreground font-medium">/month</span>
+                                    </div>
+                                    <p className="text-xs text-muted-foreground">Ideal for single-location boutique gyms & studios.</p>
+                                    <ul className="space-y-2.5 text-xs text-muted-foreground pt-3 border-t border-white/10">
+                                        <li className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Up to 250 Active Members</li>
+                                        <li className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> 1 Reception Kiosk Station</li>
+                                        <li className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Smart Passes & Rule B Renewals</li>
+                                        <li className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Dedicated Subdomain Provisioning</li>
+                                    </ul>
+                                </div>
+                                <div className="pt-6">
+                                    <Link href="/register-gym" className="w-full block">
+                                        <SquircleButton variant="outline" className="w-full text-xs py-2.5 border-white/15">
+                                            Register Gym on Starter
+                                        </SquircleButton>
+                                    </Link>
+                                </div>
+                            </GlassCard>
+
+                            {/* Pro Performance */}
+                            <GlassCard glow="gold" className="p-6 sm:p-8 border-amber-500/40 bg-amber-500/5 relative flex flex-col justify-between shadow-xl shadow-amber-500/10">
+                                <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black uppercase tracking-wider shadow">
+                                    Most Popular Choice
+                                </div>
+                                <div className="space-y-4">
+                                    <span className="text-xs font-bold uppercase tracking-wider text-amber-400">Pro Performance</span>
+                                    <div className="flex items-baseline gap-1">
+                                        <span className="text-3xl sm:text-4xl font-black font-mono text-amber-300">₹7,999</span>
+                                        <span className="text-xs text-muted-foreground font-medium">/month</span>
+                                    </div>
+                                    <p className="text-xs text-muted-foreground">For growing athletic clubs and medium-to-large facilities.</p>
+                                    <ul className="space-y-2.5 text-xs text-muted-foreground pt-3 border-t border-amber-500/20">
+                                        <li className="flex items-center gap-2 text-foreground font-medium"><CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" /> Up to 1,000 Active Members</li>
+                                        <li className="flex items-center gap-2 text-foreground font-medium"><CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" /> Unlimited Kiosk Check-In Stations</li>
+                                        <li className="flex items-center gap-2 text-foreground font-medium"><CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" /> Day-Specific Routine Planner</li>
+                                        <li className="flex items-center gap-2 text-foreground font-medium"><CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" /> Option A Financial Shield RBAC</li>
+                                        <li className="flex items-center gap-2 text-foreground font-medium"><CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" /> Two-Step Refund Review Workflow</li>
+                                        <li className="flex items-center gap-2 text-foreground font-medium"><CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" /> PDF Invoicing & Dompdf Receipts</li>
+                                    </ul>
+                                </div>
+                                <div className="pt-6">
+                                    <Link href="/register-gym" className="w-full block">
+                                        <SquircleButton variant="gold" className="w-full text-xs py-2.5 font-bold shadow-lg shadow-amber-500/25">
+                                            Register Facility (Pro) &rarr;
+                                        </SquircleButton>
+                                    </Link>
+                                </div>
+                            </GlassCard>
+
+                            {/* Enterprise Multi-Branch */}
+                            <GlassCard className="p-6 sm:p-8 border-white/10 flex flex-col justify-between">
+                                <div className="space-y-4">
+                                    <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Enterprise Multi-Branch</span>
+                                    <div className="flex items-baseline gap-1">
+                                        <span className="text-3xl sm:text-4xl font-black font-mono">₹14,999</span>
+                                        <span className="text-xs text-muted-foreground font-medium">/month</span>
+                                    </div>
+                                    <p className="text-xs text-muted-foreground">For gym franchises and multi-location sports chains.</p>
+                                    <ul className="space-y-2.5 text-xs text-muted-foreground pt-3 border-t border-white/10">
+                                        <li className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-sky-400 shrink-0" /> Unlimited Members & Passes</li>
+                                        <li className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-sky-400 shrink-0" /> Custom Domain Support</li>
+                                        <li className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-sky-400 shrink-0" /> Multi-Branch Rollup Dashboard</li>
+                                        <li className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-sky-400 shrink-0" /> Dedicated Account Manager & 24/7 SLA</li>
+                                    </ul>
+                                </div>
+                                <div className="pt-6">
+                                    <Link href="/register-gym" className="w-full block">
+                                        <SquircleButton variant="outline" className="w-full text-xs py-2.5 border-white/15">
+                                            Register Enterprise
+                                        </SquircleButton>
+                                    </Link>
+                                </div>
                             </GlassCard>
                         </div>
                     </div>

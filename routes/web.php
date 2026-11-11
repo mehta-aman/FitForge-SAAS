@@ -1,11 +1,18 @@
 <?php
 
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\GymRegistrationController;
+use App\Http\Controllers\SuperAdminController;
 use Illuminate\Support\Facades\Route;
 
 Route::inertia('/', 'welcome')->name('home');
 Route::inertia('kiosk', 'kiosk')->name('kiosk');
 Route::inertia('design-system', 'design-system')->name('design-system');
+
+// Step 5: Gym Onboarding & Registration Wizard
+Route::get('register-gym', [GymRegistrationController::class, 'create'])->name('register-gym');
+Route::post('register-gym', [GymRegistrationController::class, 'store'])->name('register-gym.store');
+Route::get('register-gym/confirmation', [GymRegistrationController::class, 'success'])->name('register-gym.success');
 
 // Direct quick login helper for development & testing
 Route::get('quick-login/{role}', function (string $role) {
@@ -36,6 +43,11 @@ Route::middleware(['auth'])->group(function () {
     Route::get('dashboard', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('receipt/{booking}', [DashboardController::class, 'showReceipt'])->name('receipt.show');
     Route::get('receipt/{booking}/pdf', [DashboardController::class, 'downloadReceiptPdf'])->name('receipt.pdf');
+
+    // Step 6: Super Admin Tenant Governance & Provisioning
+    Route::get('super-admin/gyms', [SuperAdminController::class, 'index'])->name('super-admin.gyms');
+    Route::post('api/super-admin/gyms/{gym}/approve', [SuperAdminController::class, 'approve'])->name('api.super-admin.gyms.approve');
+    Route::post('api/super-admin/gyms/{gym}/reject', [SuperAdminController::class, 'reject'])->name('api.super-admin.gyms.reject');
 
     Route::post('api/members', [DashboardController::class, 'storeMember'])->name('api.members.store');
     Route::post('api/payments', [DashboardController::class, 'recordPayment'])->name('api.payments.store');
