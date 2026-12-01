@@ -3,6 +3,8 @@ import { Head, Link } from '@inertiajs/react';
 import { GlassCard } from '@/components/ui/glass-card';
 import { SquircleButton } from '@/components/ui/squircle-button';
 import { StatusBadge } from '@/components/ui/status-badge';
+import { PageTransition } from '@/components/ui/animated';
+import { GymLogo } from '@/components/gym-logo';
 import {
     Printer,
     ArrowLeft,
@@ -28,6 +30,8 @@ export interface ReceiptProps {
         paymentMethod: string;
         gym: {
             name: string;
+            logo_url?: string | null;
+            secondary_logo_url?: string | null;
             legalName: string;
             address: string;
             phone: string;
@@ -102,7 +106,7 @@ export default function ReceiptView({ receipt }: ReceiptProps) {
     };
 
     return (
-        <div className="min-h-screen bg-slate-950 text-slate-100 py-8 px-4 sm:px-6 lg:px-8 font-sans antialiased selection:bg-amber-500 selection:text-black">
+        <PageTransition className="min-h-screen bg-slate-950 text-slate-100 py-8 px-4 sm:px-6 lg:px-8 font-sans antialiased selection:bg-amber-500 selection:text-black">
             <Head title={`Official Tax Receipt — ${receipt.receiptNo}`} />
 
             {/* Print Styles */}
@@ -187,9 +191,12 @@ export default function ReceiptView({ receipt }: ReceiptProps) {
                     <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-6 pb-8 border-b border-white/10">
                         <div className="space-y-3">
                             <div className="flex items-center gap-3">
-                                <div className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950 font-black text-2xl shadow-lg shadow-amber-500/20">
-                                    FF
-                                </div>
+                                <GymLogo
+                                    gym={receipt.gym}
+                                    size="lg"
+                                    rounded="xl"
+                                    className="h-12 w-12 drop-shadow-md"
+                                />
                                 <div>
                                     <h1 className="text-2xl font-black tracking-tight text-white font-mono flex items-center gap-2 print-text-dark">
                                         {receipt.gym.name}
@@ -448,6 +455,6 @@ export default function ReceiptView({ receipt }: ReceiptProps) {
                     </div>
                 </GlassCard>
             </main>
-        </div>
+        </PageTransition>
     );
 }

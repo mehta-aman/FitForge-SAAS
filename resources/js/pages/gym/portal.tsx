@@ -3,6 +3,9 @@ import { Head, Link, useForm } from '@inertiajs/react';
 import { GlassCard } from '@/components/ui/glass-card';
 import { SquircleButton } from '@/components/ui/squircle-button';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
+import { BrandLogo } from '@/components/brand-logo';
+import { GymLogo, useGymFavicon } from '@/components/gym-logo';
+import { PageTransition, ScrollReveal, StaggerContainer, StaggerItem } from '@/components/ui/animated';
 import {
     Dumbbell,
     Sparkles,
@@ -60,6 +63,8 @@ interface Props {
         brand_color: string;
         currency_symbol: string;
         logo_url?: string;
+        secondary_logo_url?: string;
+        favicon_url?: string;
         address: string;
         phone: string;
         email: string;
@@ -76,6 +81,32 @@ interface Props {
 export default function GymPortal({ gym, packages, trainers, amenities, facilityHours }: Props) {
     const [selectedPackage, setSelectedPackage] = useState<PackageItem | null>(null);
     const [enrollModalOpen, setEnrollModalOpen] = useState(false);
+    const [requestAccessOpen, setRequestAccessOpen] = useState(false);
+
+    const {
+        data: accessData,
+        setData: setAccessData,
+        post: postAccess,
+        processing: accessProcessing,
+        errors: accessErrors,
+        reset: resetAccess,
+    } = useForm({
+        name: '',
+        email: '',
+        phone: '',
+        preferred_time: 'Morning (06:00 AM - 10:00 AM)',
+        fitness_goal: 'General Fitness & Muscle Tone',
+    });
+
+    const handleAccessSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        postAccess(`/gym/${gym.slug}/request-access`, {
+            onSuccess: () => {
+                setRequestAccessOpen(false);
+                resetAccess();
+            },
+        });
+    };
 
     const { data, setData, post, processing, errors, reset } = useForm({
         name: '',
@@ -111,9 +142,10 @@ export default function GymPortal({ gym, packages, trainers, amenities, facility
     };
 
     const currency = gym.currency_symbol || '₹';
+    useGymFavicon(gym.favicon_url);
 
     return (
-        <div className="min-h-screen bg-background text-foreground antialiased selection:bg-amber-500 selection:text-slate-950 flex flex-col">
+        <PageTransition className="min-h-screen bg-background text-foreground antialiased selection:bg-amber-500 selection:text-slate-950 flex flex-col">
             <Head title={`${gym.name} — Official Athletic Portal & Membership Passes`} />
 
             {/* Top Navigation Bar */}
@@ -121,12 +153,20 @@ export default function GymPortal({ gym, packages, trainers, amenities, facility
                 <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
                     {/* Brand Identity */}
                     <Link href={`/gym/${gym.slug}`} className="flex items-center gap-2.5">
-                        <div
-                            className="w-10 h-10 rounded-2xl p-[1px] shadow-lg flex items-center justify-center font-black text-sm text-slate-950"
-                            style={{ backgroundColor: gym.brand_color || '#6366f1' }}
-                        >
-                            <Dumbbell className="w-5 h-5 text-white" />
-                        </div>
+                        <GymLogo
+                            gym={gym}
+                            size="md"
+                            rounded="xl"
+                            className="shadow-md"
+                            fallback={
+                                <div
+                                    className="w-10 h-10 rounded-2xl p-[1px] shadow-lg flex items-center justify-center font-black text-sm text-slate-950"
+                                    style={{ backgroundColor: gym.brand_color || '#6366f1' }}
+                                >
+                                    <Dumbbell className="w-5 h-5 text-white" />
+                                </div>
+                            }
+                        />
                         <div className="flex flex-col">
                             <span className="font-extrabold text-base tracking-tight text-foreground font-mono">
                                 {gym.name}
@@ -151,7 +191,7 @@ export default function GymPortal({ gym, packages, trainers, amenities, facility
                         <a href="#schedule" className="hover:text-foreground transition-colors">
                             Operating Hours
                         </a>
-                        <Link href="/kiosk" className="hover:text-foreground transition-colors flex items-center gap-1">
+                        <Link href={`/kiosk/${gym.slug}`} className="hover:text-foreground transition-colors flex items-center gap-1">
                             <QrCode className="w-3.5 h-3.5 text-amber-500" />
                             <span>Reception Kiosk</span>
                         </Link>
@@ -190,12 +230,23 @@ export default function GymPortal({ gym, packages, trainers, amenities, facility
 
                     <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 relative z-10">
                         <div className="text-center max-w-3xl mx-auto space-y-6">
-                            <div className="inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3.5 py-1 text-xs font-semibold text-amber-500">
+                            {(gym.logo_url || gym.secondary_logo_url) && (
+                                <div className="flex justify-center">
+                                    <GymLogo
+                                        gym={gym}
+                                        variant={gym.secondary_logo_url ? 'secondary' : 'primary'}
+                                        size="xl"
+                                        rounded="2xl"
+                                        className="h-24 w-24 p-2 shadow-2xl border-2 border-white/20"
+                                    />
+                                </div>
+                            )}
+                            <div className="badge-athletic badge-athletic-gold mx-auto">
                                 <Sparkles className="w-3.5 h-3.5" />
                                 <span>Official Facility Portal &middot; Powered by FitForge SaaS</span>
                             </div>
 
-                            <h1 className="text-4xl sm:text-6xl font-black tracking-tight text-foreground font-mono leading-none">
+                            <h1 className="type-hero font-mono leading-none">
                                 WELCOME TO <br />
                                 <span
                                     className="bg-clip-text text-transparent bg-gradient-to-r from-amber-500 via-indigo-400 to-sky-400 uppercase"
@@ -207,7 +258,7 @@ export default function GymPortal({ gym, packages, trainers, amenities, facility
                                 </span>
                             </h1>
 
-                            <p className="text-sm sm:text-base text-muted-foreground max-w-2xl mx-auto leading-relaxed">
+                            <p className="type-lead max-w-2xl mx-auto">
                                 Elite athletic performance, structured hypertrophy routines, transparent payment ledgers, and 100% contactless QR door check-in.
                             </p>
 
@@ -239,6 +290,15 @@ export default function GymPortal({ gym, packages, trainers, amenities, facility
                                         Browse Membership Plans
                                     </SquircleButton>
                                 </a>
+                                <SquircleButton
+                                    variant="outline"
+                                    size="lg"
+                                    icon={QrCode}
+                                    onClick={() => setRequestAccessOpen(true)}
+                                    className="border-white/15"
+                                >
+                                    Request Free Trial Pass
+                                </SquircleButton>
                             </div>
                         </div>
                     </div>
@@ -248,13 +308,13 @@ export default function GymPortal({ gym, packages, trainers, amenities, facility
                 <section id="packages" className="py-16 sm:py-20 border-b border-border/60">
                     <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
                         <div className="text-center max-w-2xl mx-auto mb-12 space-y-3">
-                            <span className="text-xs font-bold uppercase tracking-wider text-amber-500">
+                            <span className="type-eyebrow">
                                 Transparent Pricing
                             </span>
-                            <h2 className="text-3xl font-black tracking-tight text-foreground font-mono sm:text-4xl">
+                            <h2 className="type-h2 font-mono">
                                 MEMBERSHIP PASSES & TIERS
                             </h2>
-                            <p className="text-xs sm:text-sm text-muted-foreground">
+                            <p className="type-body">
                                 All plans include contactless QR check-in, in-app workout routine logging, and itemized downloadable tax receipts.
                             </p>
                         </div>
@@ -285,18 +345,18 @@ export default function GymPortal({ gym, packages, trainers, amenities, facility
 
                                         <div className="space-y-4">
                                             <div className="flex items-center justify-between">
-                                                <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                                                <span className="type-kicker">
                                                     {pkg.package_type || 'Pass'}
                                                 </span>
-                                                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white/10 text-foreground font-mono">
+                                                <span className="px-2.5 py-0.5 rounded-full type-pill bg-white/10 text-foreground font-mono">
                                                     {pkg.duration_days} Days
                                                 </span>
                                             </div>
 
                                             <div>
-                                                <h3 className="text-xl font-black tracking-tight text-foreground">{pkg.name}</h3>
+                                                <h3 className="type-h3">{pkg.name}</h3>
                                                 <div className="flex items-baseline gap-1 mt-2">
-                                                    <span className="text-3xl sm:text-4xl font-black font-mono text-foreground">
+                                                    <span className="text-3xl sm:text-4xl type-metric">
                                                         {pkg.price_formatted}
                                                     </span>
                                                 </div>
@@ -659,10 +719,153 @@ export default function GymPortal({ gym, packages, trainers, amenities, facility
                 </div>
             )}
 
+            {/* REQUEST ACCESS / FREE TRIAL MODAL */}
+            {requestAccessOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200">
+                    <GlassCard className="w-full max-w-lg p-6 sm:p-8 border-white/20 shadow-2xl relative">
+                        <button
+                            onClick={() => setRequestAccessOpen(false)}
+                            className="absolute right-4 top-4 w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
+                        >
+                            <X className="w-4 h-4" />
+                        </button>
+
+                        <div className="space-y-1 mb-6">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-500 font-mono">
+                                Free Trial Access Pass
+                            </span>
+                            <h3 className="text-xl sm:text-2xl font-black tracking-tight">
+                                Experience {gym.name}
+                            </h3>
+                            <p className="text-xs text-muted-foreground">
+                                Request a complimentary 1-day guest pass or facility orientation with a coach.
+                            </p>
+                        </div>
+
+                        <form onSubmit={handleAccessSubmit} className="space-y-4 text-xs">
+                            <div>
+                                <label className="block font-semibold uppercase tracking-wider text-muted-foreground mb-1">
+                                    Full Name *
+                                </label>
+                                <input
+                                    type="text"
+                                    required
+                                    placeholder="e.g. Alex Hunter"
+                                    value={accessData.name}
+                                    onChange={(e) => setAccessData('name', e.target.value)}
+                                    className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
+                                />
+                                {accessErrors.name && <p className="text-rose-400 text-[11px] mt-1">{accessErrors.name}</p>}
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block font-semibold uppercase tracking-wider text-muted-foreground mb-1">
+                                        Email Address *
+                                    </label>
+                                    <input
+                                        type="email"
+                                        required
+                                        placeholder="alex@gmail.com"
+                                        value={accessData.email}
+                                        onChange={(e) => setAccessData('email', e.target.value)}
+                                        className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
+                                    />
+                                    {accessErrors.email && <p className="text-rose-400 text-[11px] mt-1">{accessErrors.email}</p>}
+                                </div>
+
+                                <div>
+                                    <label className="block font-semibold uppercase tracking-wider text-muted-foreground mb-1">
+                                        Phone / WhatsApp *
+                                    </label>
+                                    <input
+                                        type="tel"
+                                        required
+                                        placeholder="+91 9800000000"
+                                        value={accessData.phone}
+                                        onChange={(e) => setAccessData('phone', e.target.value)}
+                                        className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
+                                    />
+                                    {accessErrors.phone && <p className="text-rose-400 text-[11px] mt-1">{accessErrors.phone}</p>}
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block font-semibold uppercase tracking-wider text-muted-foreground mb-1">
+                                        Preferred Time Slot
+                                    </label>
+                                    <select
+                                        value={accessData.preferred_time}
+                                        onChange={(e) => setAccessData('preferred_time', e.target.value)}
+                                        className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-white/10 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
+                                    >
+                                        <option value="Morning (06:00 AM - 10:00 AM)">Morning (06:00 AM - 10:00 AM)</option>
+                                        <option value="Afternoon (12:00 PM - 04:00 PM)">Afternoon (12:00 PM - 04:00 PM)</option>
+                                        <option value="Evening (05:30 PM - 09:30 PM)">Evening (05:30 PM - 09:30 PM)</option>
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label className="block font-semibold uppercase tracking-wider text-muted-foreground mb-1">
+                                        Primary Fitness Goal
+                                    </label>
+                                    <select
+                                        value={accessData.fitness_goal}
+                                        onChange={(e) => setAccessData('fitness_goal', e.target.value)}
+                                        className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-white/10 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
+                                    >
+                                        <option value="General Fitness & Muscle Tone">General Fitness & Muscle Tone</option>
+                                        <option value="Hypertrophy & Strength Training">Hypertrophy & Strength Training</option>
+                                        <option value="Fat Loss & Conditioning">Fat Loss & Conditioning</option>
+                                        <option value="Powerlifting / Olympic Lifting">Powerlifting / Olympic Lifting</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div className="pt-4 border-t border-white/10 flex items-center justify-end gap-3">
+                                <SquircleButton
+                                    type="button"
+                                    variant="outline"
+                                    onClick={() => setRequestAccessOpen(false)}
+                                    className="text-xs border-white/15"
+                                >
+                                    Cancel
+                                </SquircleButton>
+
+                                <SquircleButton
+                                    type="submit"
+                                    disabled={accessProcessing}
+                                    variant="gold"
+                                    className="text-xs px-6 py-2.5 font-bold flex items-center gap-2"
+                                >
+                                    {accessProcessing ? (
+                                        <>
+                                            <LoaderCircle className="w-3.5 h-3.5 animate-spin" /> Submitting...
+                                        </>
+                                    ) : (
+                                        <>
+                                            Request Day Pass <Check className="w-3.5 h-3.5 stroke-[3]" />
+                                        </>
+                                    )}
+                                </SquircleButton>
+                            </div>
+                        </form>
+                    </GlassCard>
+                </div>
+            )}
+
             {/* Footer */}
-            <footer className="max-w-7xl mx-auto w-full text-center py-6 text-xs text-muted-foreground border-t border-white/10 mt-12">
-                {gym.name} &middot; Powered by FitForge SaaS Platform &copy; {new Date().getFullYear()}
+            <footer className="max-w-7xl mx-auto w-full text-center py-6 text-xs text-muted-foreground border-t border-white/10 mt-12 flex flex-wrap items-center justify-center gap-2">
+                {(gym.logo_url || gym.secondary_logo_url) && (
+                    <GymLogo gym={gym} variant="secondary" size="xs" rounded="md" />
+                )}
+                <span className="font-semibold text-foreground">{gym.name}</span>
+                <span>&middot; Powered by</span>
+                <BrandLogo variant="symbol" size="xs" className="h-3.5 w-auto" />
+                <span className="font-bold tracking-tight text-foreground font-mono">FITFORGE</span>
+                <span>&copy; {new Date().getFullYear()}</span>
             </footer>
-        </div>
+        </PageTransition>
     );
 }

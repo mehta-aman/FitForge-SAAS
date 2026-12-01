@@ -8,17 +8,23 @@ use App\Models\Gym;
 use App\Models\Payment;
 use App\Models\RefundRequest;
 use App\Models\User;
+use App\Modules\Finance\Actions\RecordPaymentAction;
+use App\Modules\Finance\Contracts\PaymentServiceInterface;
+use App\Modules\Finance\DTOs\PaymentData;
 use App\Modules\Finance\Exceptions\FinancialException;
 use App\Modules\Membership\Services\MembershipLifecycleService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
-class FinancialService
+class FinancialService implements PaymentServiceInterface
 {
     public function __construct(
-        protected MembershipLifecycleService $lifecycleService
-    ) {}
+        protected MembershipLifecycleService $lifecycleService,
+        protected ?RecordPaymentAction $recordPaymentAction = null
+    ) {
+        $this->recordPaymentAction = $recordPaymentAction ?? app(RecordPaymentAction::class);
+    }
 
     /**
      * Record a payment installment or full payment against a booking.
@@ -26,123 +32,16 @@ class FinancialService
      */
     public function recordPayment(
         Booking $booking,
-        array $paymentData,
+        PaymentData|array $paymentData,
         ?User $actor = null,
         ?string $idempotencyToken = null
     ): Payment {
-        $amount = round((float) ($paymentData['amount'] ?? 0.0), 2);
-        if ($amount <= 0.0) {
-            throw new FinancialException('Payment amount must be greater than zero.');
-        }
-
-        $paymentMethod = $paymentData['payment_method'] ?? 'Cash';
-        $note = $paymentData['note'] ?? 'Installment payment recorded at counter.';
-
-        return DB::transaction(function () use ($booking, $amount, $paymentMethod, $note, $actor) {
-            // Row-level pessimistic locking
-            $lockedBooking = Booking::where('id', $booking->id)->lockForUpdate()->firstOrFail();
-
-            // 1. Anti-Duplicate submission protection (15 seconds window for exact same booking, amount & method)
-            $recentDuplicate = Payment::where('booking_id', $lockedBooking->id)
-                ->where('amount', $amount)
-                ->where('payment_method', $paymentMethod)
-                ->where('created_at', '>=', Carbon::now()->subSeconds(15))
-                ->exists();
-
-            if ($recentDuplicate) {
-                throw new FinancialException('Duplicate payment submission detected. Please wait 15 seconds before submitting identical transactions.');
-            }
-
-            // 2. Validate against outstanding balance due
-            $currentBalance = (float) $lockedBooking->balance_due;
-            if ($amount > $currentBalance + 0.009) {
-                throw new FinancialException("Payment amount of ₹" . number_format($amount, 2) . 
-                    " exceeds current outstanding balance due of ₹" . number_format($currentBalance, 2) . ".");
-            }
-
-            // 3. Balance calculations with decimal safety
-            $totalAmount = (float) $lockedBooking->total_amount;
-            $newPaid = round((float) $lockedBooking->paid_amount + $amount, 2);
-            $newBalance = max(0.0, round($totalAmount - $newPaid, 2));
-            $paymentStatus = ($newBalance <= 0.0) ? 'full' : ($newPaid > 0.0 ? 'partial' : 'unpaid');
-
-            // 4. Assert mandatory financial invariant: paid_amount + balance_due = total_amount
-            if (abs(($newPaid + $newBalance) - $totalAmount) > 0.01) {
-                throw new FinancialException("Financial invariant violated: paid (₹{$newPaid}) + balance (₹{$newBalance}) != total (₹{$totalAmount}). Transaction rolled back.");
-            }
-
-            // 5. Generate unique receipt number
-            $receiptNo = 'REC-' . strtoupper(Str::random(8));
-
-            $payment = Payment::create([
-                'gym_id' => $lockedBooking->gym_id,
-                'booking_id' => $lockedBooking->id,
-                'user_id' => $lockedBooking->user_id,
-                'receipt_no' => $receiptNo,
-                'amount' => $amount,
-                'payment_method' => $paymentMethod,
-                'payment_date' => Carbon::now(),
-                'note' => $note,
-                'recorded_by_user_id' => $actor?->id ?? auth()->id() ?? 1,
-            ]);
-
-            // 6. Check if booking was pending due to Rule C initial threshold and can now be activated
-            $newStatus = $lockedBooking->status;
-            $notes = $lockedBooking->notes ?? '';
-
-            if ($lockedBooking->status === 'pending' && $lockedBooking->package) {
-                $gym = $lockedBooking->gym ?? Gym::find($lockedBooking->gym_id);
-                $threshold = $this->lifecycleService->evaluatePaymentThreshold($lockedBooking->package, $newPaid, $gym);
-
-                if ($threshold['eligible']) {
-                    $newStatus = 'active';
-                    $notes = trim($notes . "\n[Activated on " . Carbon::today()->toDateString() . " upon satisfying initial payment threshold of ₹" . number_format($threshold['required_initial'], 2) . "]");
-                }
-            }
-
-            // 7. Update booking
-            $lockedBooking->update([
-                'paid_amount' => $newPaid,
-                'balance_due' => $newBalance,
-                'payment_status' => $paymentStatus,
-                'status' => $newStatus,
-                'notes' => $notes,
-            ]);
-
-            // 8. Immutable audit trail
-            AuditLog::create([
-                'gym_id' => $lockedBooking->gym_id,
-                'user_id' => $actor?->id ?? auth()->id() ?? $lockedBooking->user_id,
-                'action' => 'payment.recorded',
-                'entity_type' => Payment::class,
-                'entity_id' => $payment->id,
-                'old_values' => [
-                    'paid_amount' => $lockedBooking->getOriginal('paid_amount'),
-                    'balance_due' => $lockedBooking->getOriginal('balance_due'),
-                    'payment_status' => $lockedBooking->getOriginal('payment_status'),
-                ],
-                'new_values' => [
-                    'payment_id' => $payment->id,
-                    'receipt_no' => $receiptNo,
-                    'amount' => $amount,
-                    'payment_method' => $paymentMethod,
-                    'new_paid' => $newPaid,
-                    'new_balance' => $newBalance,
-                    'payment_status' => $paymentStatus,
-                    'status' => $newStatus,
-                ],
-                'ip_address' => request()->ip() ?? '127.0.0.1',
-                'user_agent' => request()->userAgent() ?? 'FitForge System',
-                'created_at' => Carbon::now(),
-            ]);
-
-            return $payment;
-        });
+        return $this->recordPaymentAction->execute($booking, $paymentData, $actor, $idempotencyToken);
     }
 
     /**
-     * Authorize or reject a refund request under Option A rules.
-     * Restricts authorization strictly to owner/super_admin.
+     * Authorize, reject, or execute a refund request under Option A rules.
+     * Restricts authorization strictly to owner/super_admin with active gym support session.
      * Enforces refundable balance limits, balance recalculations, and invariant consistency.
      */
     public function processRefund(
@@ -153,26 +52,58 @@ class FinancialService
     ): array {
         $actor = $actor ?? auth()->user();
 
-        // Option A Enforcement: Strictly Owner or SuperAdmin
-        if (!in_array($actor?->role, ['owner', 'super_admin'], true)) {
+        $tenantContext = app(\App\Services\TenantContext::class);
+        if (!$tenantContext->hasTenant() && $refund->gym_id) {
+            $gym = \App\Models\Gym::find($refund->gym_id);
+            if ($gym) {
+                $tenantContext->setTenant($gym);
+            }
+        }
+
+        // Super Admin must have an active support session targeting this facility
+        if ($actor?->isSuperAdmin()) {
+            $supportSession = session('support_session');
+            $sessionGymId = $supportSession['gym_id'] ?? session('impersonated_gym_id');
+            $expiresAt = $supportSession['expires_at'] ?? 0;
+            if (!$sessionGymId || (int) $sessionGymId !== (int) $refund->gym_id || ($expiresAt !== 0 && now()->timestamp > $expiresAt)) {
+                throw new FinancialException('Access Restricted: Super Admin requires an active audited support session targeting this facility to authorize refunds.');
+            }
+        } elseif (!$actor?->isOwner()) {
             throw new FinancialException('Access Restricted: Only executive gym owners possess authorization to approve or process refund cases under Option A.');
+        } else {
+            // Verify caller actually owns this facility
+            $ownsGym = ($actor->gym_id === (int) $refund->gym_id && in_array($actor->role, ['owner', 'admin'], true))
+                || $actor->ownedGyms()->where('gyms.id', $refund->gym_id)->exists()
+                || \Illuminate\Support\Facades\DB::table('gym_user')->where('gym_id', $refund->gym_id)->where('user_id', $actor->id)->where('role', 'owner')->exists();
+            if (!$ownsGym) {
+                throw new FinancialException('Access Restricted: You do not own the facility associated with this refund.');
+            }
+        }
+
+        // Normalize action names
+        if ($action === 'execute') {
+            $action = 'process';
         }
 
         if (!in_array($action, ['approve', 'reject', 'process'], true)) {
-            throw new FinancialException("Invalid refund action '{$action}'. Permitted actions: approve, reject, process.");
+            throw new FinancialException("Invalid refund action '{$action}'. Permitted actions: approve, reject, process, execute.");
         }
 
         return DB::transaction(function () use ($refund, $action, $reviewNote, $actor) {
             $lockedRefund = RefundRequest::where('id', $refund->id)->lockForUpdate()->firstOrFail();
             $lockedBooking = Booking::where('id', $lockedRefund->booking_id)->lockForUpdate()->firstOrFail();
 
-            if ($lockedRefund->status === 'processed' || $lockedRefund->status === 'rejected') {
-                throw new FinancialException("Refund case #{$lockedRefund->id} has already been closed with status '{$lockedRefund->status}'.");
-            }
-
             $requestedAmount = (float) $lockedRefund->requested_amount;
 
+            // 1. REJECT
             if ($action === 'reject') {
+                if ($lockedRefund->status === 'processed') {
+                    throw new FinancialException("Refund case #{$lockedRefund->id} has already been processed and cannot be rejected.");
+                }
+                if ($lockedRefund->status === 'rejected') {
+                    throw new FinancialException("Refund case #{$lockedRefund->id} has already been closed with status 'rejected'.");
+                }
+
                 $lockedRefund->update([
                     'status' => 'rejected',
                     'review_note' => $reviewNote ?? $lockedRefund->review_note,
@@ -203,70 +134,127 @@ class FinancialService
                 ];
             }
 
-            // Approval / Process flow
-            if ($requestedAmount > (float) $lockedBooking->paid_amount) {
-                throw new FinancialException("Refund amount of ₹" . number_format($requestedAmount, 2) . 
-                    " cannot exceed total paid amount of ₹" . number_format((float) $lockedBooking->paid_amount, 2) . ".");
-            }
+            // 2. APPROVE
+            if ($action === 'approve') {
+                if ($lockedRefund->status === 'approved') {
+                    throw new FinancialException("Refund case #{$lockedRefund->id} has already been approved.");
+                }
+                if ($lockedRefund->status === 'processed') {
+                    throw new FinancialException("Refund case #{$lockedRefund->id} has already been processed.");
+                }
+                if ($lockedRefund->status === 'rejected') {
+                    throw new FinancialException("Refund case #{$lockedRefund->id} has already been rejected and cannot be approved.");
+                }
 
-            $totalAmount = (float) $lockedBooking->total_amount;
-            $newPaid = max(0.0, round((float) $lockedBooking->paid_amount - $requestedAmount, 2));
-            $newBalance = max(0.0, round($totalAmount - $newPaid, 2));
-            $paymentStatus = ($newBalance <= 0.0) ? 'full' : ($newPaid > 0.0 ? 'partial' : 'unpaid');
+                if ($requestedAmount <= 0) {
+                    throw new FinancialException("Refund amount must be greater than zero.");
+                }
 
-            // Invariant assertion
-            if (abs(($newPaid + $newBalance) - $totalAmount) > 0.01) {
-                throw new FinancialException("Financial invariant violated during refund: paid (₹{$newPaid}) + balance (₹{$newBalance}) != total (₹{$totalAmount}).");
-            }
+                if ($requestedAmount > (float) $lockedBooking->paid_amount) {
+                    throw new FinancialException("Refund amount of ₹" . number_format($requestedAmount, 2) . 
+                        " cannot exceed total paid amount of ₹" . number_format((float) $lockedBooking->paid_amount, 2) . ".");
+                }
 
-            $newRefundStatus = ($action === 'process') ? 'processed' : 'approved';
+                $totalAmount = (float) $lockedBooking->total_amount;
+                $newPaid = max(0.0, round((float) $lockedBooking->paid_amount - $requestedAmount, 2));
+                $newBalance = max(0.0, round($totalAmount - $newPaid, 2));
+                $paymentStatus = ($newBalance <= 0.0) ? 'full' : ($newPaid > 0.0 ? 'partial' : 'unpaid');
 
-            $lockedRefund->update([
-                'status' => $newRefundStatus,
-                'review_note' => $reviewNote ?? $lockedRefund->review_note,
-                'processed_at' => Carbon::now(),
-            ]);
+                // Invariant assertion: paid + balance == total
+                if (abs(($newPaid + $newBalance) - $totalAmount) > 0.01) {
+                    throw new FinancialException("Financial invariant violated during refund: paid (₹{$newPaid}) + balance (₹{$newBalance}) != total (₹{$totalAmount}).");
+                }
 
-            $lockedBooking->update([
-                'paid_amount' => $newPaid,
-                'balance_due' => $newBalance,
-                'payment_status' => $paymentStatus,
-                'notes' => trim(($lockedBooking->notes ?? '') . "\n[Refund of ₹" . number_format($requestedAmount, 2) . " authorized by {$actor->name} on " . Carbon::today()->toDateString() . "]"),
-            ]);
+                $lockedRefund->update([
+                    'status' => 'approved',
+                    'review_note' => $reviewNote ?? $lockedRefund->review_note,
+                    'processed_at' => Carbon::now(),
+                ]);
 
-            AuditLog::create([
-                'gym_id' => $lockedRefund->gym_id,
-                'user_id' => $actor->id,
-                'action' => 'refund.authorized',
-                'entity_type' => RefundRequest::class,
-                'entity_id' => $lockedRefund->id,
-                'old_values' => [
-                    'status' => $lockedRefund->getOriginal('status'),
-                    'paid_amount' => $lockedBooking->getOriginal('paid_amount'),
-                    'balance_due' => $lockedBooking->getOriginal('balance_due'),
-                ],
-                'new_values' => [
-                    'status' => $newRefundStatus,
-                    'refund_id' => $lockedRefund->id,
-                    'booking_id' => $lockedBooking->id,
-                    'amount' => $requestedAmount,
-                    'new_paid' => $newPaid,
-                    'new_balance' => $newBalance,
+                $lockedBooking->update([
+                    'paid_amount' => $newPaid,
+                    'balance_due' => $newBalance,
                     'payment_status' => $paymentStatus,
-                    'authorized_by' => $actor->name,
-                ],
-                'ip_address' => request()->ip() ?? '127.0.0.1',
-                'user_agent' => request()->userAgent() ?? 'FitForge System',
-                'created_at' => Carbon::now(),
-            ]);
+                    'notes' => trim(($lockedBooking->notes ?? '') . "\n[Refund of ₹" . number_format($requestedAmount, 2) . " authorized by {$actor->name} on " . Carbon::today()->toDateString() . "]"),
+                ]);
 
-            return [
-                'status' => $newRefundStatus,
-                'refund' => $lockedRefund->fresh(),
-                'booking' => $lockedBooking->fresh(),
-                'adjusted_paid' => $newPaid,
-                'adjusted_balance' => $newBalance,
-            ];
+                AuditLog::create([
+                    'gym_id' => $lockedRefund->gym_id,
+                    'user_id' => $actor->id,
+                    'action' => 'refund.authorized',
+                    'entity_type' => RefundRequest::class,
+                    'entity_id' => $lockedRefund->id,
+                    'old_values' => [
+                        'status' => $lockedRefund->getOriginal('status'),
+                        'paid_amount' => $lockedBooking->getOriginal('paid_amount'),
+                        'balance_due' => $lockedBooking->getOriginal('balance_due'),
+                    ],
+                    'new_values' => [
+                        'status' => 'approved',
+                        'refund_id' => $lockedRefund->id,
+                        'booking_id' => $lockedBooking->id,
+                        'amount' => $requestedAmount,
+                        'new_paid' => $newPaid,
+                        'new_balance' => $newBalance,
+                        'payment_status' => $paymentStatus,
+                        'authorized_by' => $actor->name,
+                    ],
+                    'ip_address' => request()->ip() ?? '127.0.0.1',
+                    'user_agent' => request()->userAgent() ?? 'FitForge System',
+                    'created_at' => Carbon::now(),
+                ]);
+
+                return [
+                    'status' => 'approved',
+                    'refund' => $lockedRefund->fresh(),
+                    'booking' => $lockedBooking->fresh(),
+                    'adjusted_paid' => $newPaid,
+                    'adjusted_balance' => $newBalance,
+                ];
+            }
+
+            // 3. PROCESS / EXECUTE
+            if ($action === 'process') {
+                if ($lockedRefund->status === 'pending') {
+                    throw new FinancialException("Refund case #{$lockedRefund->id} must be approved by the owner before execution.");
+                }
+                if ($lockedRefund->status === 'rejected') {
+                    throw new FinancialException("Refund case #{$lockedRefund->id} has been rejected and cannot be executed.");
+                }
+                if ($lockedRefund->status === 'processed') {
+                    throw new FinancialException("Refund case #{$lockedRefund->id} has already been processed.");
+                }
+
+                $lockedRefund->update([
+                    'status' => 'processed',
+                    'review_note' => $reviewNote ?? $lockedRefund->review_note,
+                    'processed_at' => Carbon::now(),
+                ]);
+
+                AuditLog::create([
+                    'gym_id' => $lockedRefund->gym_id,
+                    'user_id' => $actor->id,
+                    'action' => 'refund.processed',
+                    'entity_type' => RefundRequest::class,
+                    'entity_id' => $lockedRefund->id,
+                    'old_values' => ['status' => 'approved'],
+                    'new_values' => [
+                        'status' => 'processed',
+                        'refund_id' => $lockedRefund->id,
+                        'amount' => $requestedAmount,
+                        'executed_by' => $actor->name,
+                    ],
+                    'ip_address' => request()->ip() ?? '127.0.0.1',
+                    'user_agent' => request()->userAgent() ?? 'FitForge System',
+                    'created_at' => Carbon::now(),
+                ]);
+
+                return [
+                    'status' => 'processed',
+                    'refund' => $lockedRefund->fresh(),
+                    'booking' => $lockedBooking->fresh(),
+                ];
+            }
         });
     }
 
@@ -277,6 +265,11 @@ class FinancialService
      */
     public function reconcileGym(Gym $gym): array
     {
+        $tenantContext = app(\App\Services\TenantContext::class);
+        if (!$tenantContext->hasTenant()) {
+            $tenantContext->setTenant($gym);
+        }
+
         $bookings = Booking::where('gym_id', $gym->id)
             ->with(['payments', 'refundRequests'])
             ->get();

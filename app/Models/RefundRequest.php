@@ -32,7 +32,7 @@ class RefundRequest extends Model
 
     public function booking(): BelongsTo
     {
-        return $this->belongsTo(Booking::class, 'booking_id');
+        return $this->belongsTo(Booking::class, 'booking_id')->withoutGlobalScope('tenant');
     }
 
     public function user(): BelongsTo

@@ -1,22 +1,118 @@
-@import 'tailwindcss';
 
+@import 'tailwindcss';
 @import 'tw-animate-css';
 
-@source '../views';
-@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+/* =============================================================================
+   FITFORGE UNIVERSAL DESIGN SYSTEM 2.1
+   Evolved Premium Athletic Glassmorphism
+   Centralized Design Tokens + Shared UI Utilities
+   ============================================================================= */
 
-@custom-variant dark (&:is(.dark *));
+@source "../js";
+@source "../views";
+@source "../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* =============================================================================
+   01. STATIC TAILWIND THEME TOKENS
+   These values are not theme-dependent.
+   ============================================================================= */
 
 @theme {
+    /* Typography */
     --font-sans:
-        'Instrument Sans', ui-sans-serif, system-ui, sans-serif,
-        'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
+        'Inter',
+        -apple-system,
+        BlinkMacSystemFont,
+        'Segoe UI',
+        Roboto,
+        sans-serif,
+        'Apple Color Emoji',
+        'Segoe UI Emoji',
+        'Segoe UI Symbol',
         'Noto Color Emoji';
 
-    --radius-lg: var(--radius);
-    --radius-md: calc(var(--radius) - 2px);
-    --radius-sm: calc(var(--radius) - 4px);
+    --font-mono:
+        'JetBrains Mono',
+        ui-monospace,
+        SFMono-Regular,
+        Menlo,
+        Monaco,
+        Consolas,
+        'Liberation Mono',
+        monospace;
 
+    /* Responsive Breakpoints (Mobile 375px/390px/430px, Tablet 768px/1024px, Desktop 1280px/1440px+) */
+    --breakpoint-xs: 375px;
+    --breakpoint-sm: 640px;
+    --breakpoint-md: 768px;
+    --breakpoint-lg: 1024px;
+    --breakpoint-xl: 1280px;
+    --breakpoint-2xl: 1440px;
+
+    /* Continuous athletic radii (8px - 14px restrained geometry) */
+    --radius-squircle-sm: 8px;
+    --radius-squircle-md: 10px;
+    --radius-squircle-lg: 12px;
+    --radius-squircle-xl: 14px;
+    --radius-squircle-full: 9999px;
+
+    /* Existing Shadcn/Radix compatibility */
+    --radius-lg: 12px;
+    --radius-md: 10px;
+    --radius-sm: 8px;
+    --radius-xs: 6px;
+
+    /* Athletic Minimal Clean Shadows */
+    --shadow-card:
+        0 1px 3px 0 rgb(0 0 0 / 0.10),
+        0 1px 2px -1px rgb(0 0 0 / 0.10);
+
+    --shadow-card-hover:
+        0 4px 12px 0 rgb(0 0 0 / 0.12);
+
+    --shadow-glass:
+        0 1px 3px 0 rgb(0 0 0 / 0.15),
+        inset 0 1px 0 rgb(255 255 255 / 0.04);
+
+    --shadow-glass-hover:
+        0 4px 16px -2px rgb(0 0 0 / 0.25);
+
+    --shadow-gold:
+        0 0 16px -4px rgb(217 149 24 / 0.20);
+
+    --shadow-red:
+        0 0 16px -4px rgb(240 24 36 / 0.25);
+
+    --shadow-cyan:
+        0 0 16px -4px rgb(56 189 248 / 0.15);
+
+    --shadow-tenant:
+        0 0 16px -4px var(--tenant-primary-muted);
+
+    /* Animation timing (Fast, crisp, restrained) */
+    --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+    --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+    --animate-fade-in:
+        fade-in 140ms var(--ease-standard);
+
+    --animate-slide-up:
+        slide-up 180ms var(--ease-spring);
+
+    --animate-scale-in:
+        scale-in 140ms var(--ease-spring);
+}
+
+/* =============================================================================
+   02. DYNAMIC SEMANTIC TAILWIND TOKENS
+   `inline` is important: these utilities resolve the current runtime theme
+   variables instead of locking their values to the initial root theme.
+   ============================================================================= */
+
+@theme inline {
+    /* Core Shadcn-compatible colors */
     --color-background: var(--background);
     --color-foreground: var(--foreground);
 
@@ -45,12 +141,14 @@
     --color-input: var(--input);
     --color-ring: var(--ring);
 
+    /* Charts */
     --color-chart-1: var(--chart-1);
     --color-chart-2: var(--chart-2);
     --color-chart-3: var(--chart-3);
     --color-chart-4: var(--chart-4);
     --color-chart-5: var(--chart-5);
 
+    /* Sidebar */
     --color-sidebar: var(--sidebar);
     --color-sidebar-foreground: var(--sidebar-foreground);
     --color-sidebar-primary: var(--sidebar-primary);
@@ -59,153 +157,1035 @@
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-ring: var(--sidebar-ring);
+
+    /* FitForge Official Brand Tokens (Racing Red & Monochromatic Palette) */
+    --color-brand-red: var(--brand-red);
+    --color-brand-red-hover: var(--brand-red-hover);
+    --color-brand-red-muted: var(--brand-red-muted);
+    --color-brand-metal: var(--brand-metal);
+
+    /* Official Named Palette Tokens */
+    --color-carbon-black: #080808;
+    --color-graphite: #151515;
+    --color-elevated-charcoal: #202020;
+    --color-steel-charcoal: #292929;
+    --color-racing-red: #F01824;
+    --color-deep-red: #C9101B;
+    --color-pure-white: #F5F5F5;
+    --color-metal-silver: #BFC0C2;
+    --color-muted-grey: #929292;
+    --color-light-background: #F2F2F2;
+    --color-white-surface: #FFFFFF;
+    --color-light-border: #E3E3E3;
+
+    /* Backward-compatible brand aliases */
+    --color-brand-gold: var(--brand-gold);
+    --color-brand-gold-hover: var(--brand-gold-hover);
+    --color-brand-gold-muted: var(--brand-gold-muted);
+
+    --color-brand-cyan: var(--brand-cyan);
+    --color-brand-cyan-hover: var(--brand-cyan-hover);
+    --color-brand-cyan-muted: var(--brand-cyan-muted);
+
+    /* Independent tenant identity */
+    --color-tenant-primary: var(--tenant-primary);
+    --color-tenant-primary-hover: var(--tenant-primary-hover);
+    --color-tenant-primary-muted: var(--tenant-primary-muted);
+
+    /* Surface tokens */
+    --color-surface-primary: var(--surface-primary);
+    --color-surface-secondary: var(--surface-secondary);
+    --color-surface-elevated: var(--surface-elevated);
+
+    --color-surface-glass: var(--surface-glass);
+    --color-surface-glass-border: var(--surface-glass-border);
+    --color-surface-glass-highlight: var(--surface-glass-highlight);
+
+    /* Semantic lifecycle statuses */
+    --color-status-active: var(--status-active);
+    --color-status-active-bg: var(--status-active-bg);
+    --color-status-active-border: var(--status-active-border);
+
+    --color-status-scheduled: var(--status-scheduled);
+    --color-status-scheduled-bg: var(--status-scheduled-bg);
+    --color-status-scheduled-border: var(--status-scheduled-border);
+
+    --color-status-frozen: var(--status-frozen);
+    --color-status-frozen-bg: var(--status-frozen-bg);
+    --color-status-frozen-border: var(--status-frozen-border);
+
+    --color-status-expired: var(--status-expired);
+    --color-status-expired-bg: var(--status-expired-bg);
+    --color-status-expired-border: var(--status-expired-border);
+
+    --color-status-pending: var(--status-pending);
+    --color-status-pending-bg: var(--status-pending-bg);
+    --color-status-pending-border: var(--status-pending-border);
+
+    --color-status-approved: var(--status-approved);
+    --color-status-approved-bg: var(--status-approved-bg);
+    --color-status-approved-border: var(--status-approved-border);
+
+    --color-status-rejected: var(--status-rejected);
+    --color-status-rejected-bg: var(--status-rejected-bg);
+    --color-status-rejected-border: var(--status-rejected-border);
+
+    --color-status-paid: var(--status-paid);
+    --color-status-paid-bg: var(--status-paid-bg);
+    --color-status-paid-border: var(--status-paid-border);
+
+    --color-status-unpaid: var(--status-unpaid);
+    --color-status-unpaid-bg: var(--status-unpaid-bg);
+    --color-status-unpaid-border: var(--status-unpaid-border);
+
+    --color-status-partial: var(--status-partial);
+    --color-status-partial-bg: var(--status-partial-bg);
+    --color-status-partial-border: var(--status-partial-border);
+
+    --color-status-refunded: var(--status-refunded);
+    --color-status-refunded-bg: var(--status-refunded-bg);
+    --color-status-refunded-border: var(--status-refunded-border);
 }
+
+/* =============================================================================
+   03. LIGHT MODE — ROOT TOKENS (FITFORGE BRAND SYSTEM)
+   Light Background (#F2F2F2) + White Surface (#FFFFFF) + Racing Red (#F01824)
+   ============================================================================= */
 
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --destructive-foreground: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.87 0 0);
-    --chart-1: oklch(0.646 0.222 41.116);
-    --chart-2: oklch(0.6 0.118 184.704);
-    --chart-3: oklch(0.398 0.07 227.392);
-    --chart-4: oklch(0.828 0.189 84.429);
-    --chart-5: oklch(0.769 0.188 70.08);
-    --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.87 0 0);
+    color-scheme: light;
 
-    /* FitForge Athletic & Glassmorphism Design Tokens (Light Mode) */
-    --brand-gold: #D99518;
-    --brand-gold-muted: rgba(217, 149, 24, 0.15);
+    /* Core Application Surfaces & Typography */
+    --background: #F2F2F2;
+    --foreground: #151515;
+
+    --card: #FFFFFF;
+    --card-foreground: #151515;
+
+    --popover: #FFFFFF;
+    --popover-foreground: #151515;
+
+    --primary: #F01824;
+    --primary-foreground: #FFFFFF;
+    --primary-hover: #C9101B;
+
+    --secondary: #EBEBEB;
+    --secondary-foreground: #151515;
+
+    --muted: #EBEBEB;
+    --muted-foreground: #737373;
+
+    --accent: #EBEBEB;
+    --accent-foreground: #151515;
+
+    --destructive: #DC2626;
+    --destructive-foreground: #FFFFFF;
+
+    --border: #E3E3E3;
+    --border-strong: #D1D1D1;
+    --input: #E3E3E3;
+    --ring: #F01824;
+
+    /* Charts */
+    --chart-1: #F01824;
+    --chart-2: #151515;
+    --chart-3: #737373;
+    --chart-4: #BFC0C2;
+    --chart-5: #E3E3E3;
+
+    /* Sidebar */
+    --sidebar: #FFFFFF;
+    --sidebar-foreground: #151515;
+    --sidebar-primary: #F01824;
+    --sidebar-primary-foreground: #FFFFFF;
+    --sidebar-accent: #EBEBEB;
+    --sidebar-accent-foreground: #151515;
+    --sidebar-border: #E3E3E3;
+    --sidebar-ring: #F01824;
+
+    /* Standard radius */
+    --radius: 0.625rem;
+
+    /* FitForge Official Brand Tokens */
+    --brand-red: #F01824;
+    --brand-red-hover: #C9101B;
+    --brand-red-muted: rgba(240, 24, 36, 0.10);
+    --brand-metal: #BFC0C2;
+
+    /* Backward-compatible brand mappings */
+    --brand-gold: #F01824;
+    --brand-gold-hover: #C9101B;
+    --brand-gold-muted: rgba(240, 24, 36, 0.10);
+
     --brand-cyan: #0284C7;
-    --brand-cyan-muted: rgba(2, 132, 199, 0.15);
-    --surface-glass: rgba(255, 255, 255, 0.85);
-    --surface-glass-border: rgba(0, 0, 0, 0.08);
-    --surface-glass-highlight: rgba(255, 255, 255, 0.8);
-    --squircle-lg: 28px;
-    --squircle-md: 18px;
-    --squircle-sm: 12px;
+    --brand-cyan-hover: #0369A1;
+    --brand-cyan-muted: rgba(2, 132, 199, 0.10);
+
+    /* Neutral surfaces */
+    --surface-primary: #FFFFFF;
+    --surface-secondary: #F2F2F2;
+    --surface-elevated: #FFFFFF;
+    --surface-interactive: #EBEBEB;
+
+    /* Glass / Athletic Clean Card Surfaces */
+    --surface-glass: #FFFFFF;
+    --surface-glass-border: #E3E3E3;
+    --surface-glass-highlight: rgba(255, 255, 255, 0.90);
+    --surface-glass-card-border-hover: #D1D1D1;
+
+    --surface-glass-blur: 0px;
+    --surface-glass-saturation: 100%;
+
+    /* Inputs */
+    --surface-input: #FFFFFF;
+    --surface-input-hover: #F8F8F8;
+
+    /* Squircles: Athletic Minimal restrained scale */
+    --squircle-sm: 8px;
+    --squircle-md: 10px;
+    --squircle-lg: 12px;
+    --squircle-xl: 14px;
+
+    /* Tenant fallback */
+    --tenant-primary: var(--brand-red);
+    --tenant-primary-hover: var(--brand-red-hover);
+    --tenant-primary-muted: var(--brand-red-muted);
+
+    /* Status: active */
+    --status-active: #15803D;
+    --status-active-bg: rgba(21, 128, 61, 0.08);
+    --status-active-border: rgba(21, 128, 61, 0.22);
+
+    /* Status: scheduled */
+    --status-scheduled: #0369A1;
+    --status-scheduled-bg: rgba(3, 105, 161, 0.08);
+    --status-scheduled-border: rgba(3, 105, 161, 0.22);
+
+    /* Status: frozen */
+    --status-frozen: #0E7490;
+    --status-frozen-bg: rgba(14, 116, 144, 0.08);
+    --status-frozen-border: rgba(14, 116, 144, 0.22);
+
+    /* Status: expired */
+    --status-expired: #525252;
+    --status-expired-bg: rgba(82, 82, 82, 0.08);
+    --status-expired-border: rgba(82, 82, 82, 0.22);
+
+    /* Status: pending */
+    --status-pending: #A16207;
+    --status-pending-bg: rgba(161, 98, 7, 0.08);
+    --status-pending-border: rgba(161, 98, 7, 0.22);
+
+    /* Status: approved */
+    --status-approved: #15803D;
+    --status-approved-bg: rgba(21, 128, 61, 0.08);
+    --status-approved-border: rgba(21, 128, 61, 0.22);
+
+    /* Status: rejected */
+    --status-rejected: #B91C1C;
+    --status-rejected-bg: rgba(185, 28, 28, 0.08);
+    --status-rejected-border: rgba(185, 28, 28, 0.22);
+
+    /* Status: paid */
+    --status-paid: #15803D;
+    --status-paid-bg: rgba(21, 128, 61, 0.08);
+    --status-paid-border: rgba(21, 128, 61, 0.22);
+
+    /* Status: unpaid */
+    --status-unpaid: #B91C1C;
+    --status-unpaid-bg: rgba(185, 28, 28, 0.08);
+    --status-unpaid-border: rgba(185, 28, 28, 0.22);
+
+    /* Status: partial */
+    --status-partial: #A16207;
+    --status-partial-bg: rgba(161, 98, 7, 0.08);
+    --status-partial-border: rgba(161, 98, 7, 0.22);
+
+    /* Status: refunded */
+    --status-refunded: #6D28D9;
+    --status-refunded-bg: rgba(109, 40, 217, 0.08);
+    --status-refunded-border: rgba(109, 40, 217, 0.22);
+
+    /* Motion */
+    --motion-fast: 140ms;
+    --motion-normal: 180ms;
+    --motion-slow: 240ms;
 }
+
+/* =============================================================================
+   04. DARK MODE TOKENS (FITFORGE BRAND SYSTEM)
+   Carbon Black (#080808) + Graphite (#151515) + Elevated Charcoal (#202020) + Racing Red (#F01824)
+   ============================================================================= */
 
 .dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.145 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.145 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.985 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.396 0.141 25.723);
-    --destructive-foreground: oklch(0.637 0.237 25.331);
-    --border: oklch(0.269 0 0);
-    --input: oklch(0.269 0 0);
-    --ring: oklch(0.439 0 0);
-    --chart-1: oklch(0.488 0.243 264.376);
-    --chart-2: oklch(0.696 0.17 162.48);
-    --chart-3: oklch(0.769 0.188 70.08);
-    --chart-4: oklch(0.627 0.265 303.9);
-    --chart-5: oklch(0.645 0.246 16.439);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.985 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(0.269 0 0);
-    --sidebar-ring: oklch(0.439 0 0);
+    color-scheme: dark;
 
-    /* FitForge Athletic & Glassmorphism Design Tokens (Dark Mode) */
-    --brand-gold: #F59E0B;
-    --brand-gold-muted: rgba(245, 158, 11, 0.15);
+    /* Core Application Surfaces & Typography */
+    --background: #080808;
+    --foreground: #F5F5F5;
+
+    --card: #202020;
+    --card-foreground: #F5F5F5;
+
+    --popover: #151515;
+    --popover-foreground: #F5F5F5;
+
+    --primary: #F01824;
+    --primary-foreground: #FFFFFF;
+    --primary-hover: #C9101B;
+
+    --secondary: #151515;
+    --secondary-foreground: #F5F5F5;
+
+    --muted: #151515;
+    --muted-foreground: #929292;
+
+    --accent: #202020;
+    --accent-foreground: #F5F5F5;
+
+    --destructive: #DC2626;
+    --destructive-foreground: #FFFFFF;
+
+    --border: #292929;
+    --border-strong: #383838;
+    --input: #202020;
+    --ring: #F01824;
+
+    /* Charts */
+    --chart-1: #F01824;
+    --chart-2: #F5F5F5;
+    --chart-3: #929292;
+    --chart-4: #BFC0C2;
+    --chart-5: #292929;
+
+    /* Sidebar */
+    --sidebar: #151515;
+    --sidebar-foreground: #F5F5F5;
+    --sidebar-primary: #F01824;
+    --sidebar-primary-foreground: #FFFFFF;
+    --sidebar-accent: #202020;
+    --sidebar-accent-foreground: #F5F5F5;
+    --sidebar-border: #292929;
+    --sidebar-ring: #F01824;
+
+    /* FitForge Official Brand Tokens */
+    --brand-red: #F01824;
+    --brand-red-hover: #C9101B;
+    --brand-red-muted: rgba(240, 24, 36, 0.12);
+    --brand-metal: #BFC0C2;
+
+    /* Backward-compatible brand mappings */
+    --brand-gold: #F01824;
+    --brand-gold-hover: #C9101B;
+    --brand-gold-muted: rgba(240, 24, 36, 0.12);
+
     --brand-cyan: #38BDF8;
-    --brand-cyan-muted: rgba(56, 189, 248, 0.15);
-    --surface-glass: rgba(18, 18, 22, 0.78);
-    --surface-glass-border: rgba(255, 255, 255, 0.08);
+    --brand-cyan-hover: #7DD3FC;
+    --brand-cyan-muted: rgba(56, 189, 248, 0.12);
+
+    /* Neutral surfaces */
+    --surface-primary: #080808;
+    --surface-secondary: #151515;
+    --surface-elevated: #202020;
+    --surface-interactive: #292929;
+
+    /* Glass / Athletic Clean Card Surfaces */
+    --surface-glass: #202020;
+    --surface-glass-border: #292929;
     --surface-glass-highlight: rgba(255, 255, 255, 0.04);
-    --squircle-lg: 28px;
-    --squircle-md: 18px;
-    --squircle-sm: 12px;
+    --surface-glass-card-border-hover: #383838;
+
+    --surface-glass-blur: 0px;
+    --surface-glass-saturation: 100%;
+
+    /* Inputs */
+    --surface-input: #151515;
+    --surface-input-hover: #202020;
+
+    /* Tenant fallback */
+    --tenant-primary: var(--brand-red);
+    --tenant-primary-hover: var(--brand-red-hover);
+    --tenant-primary-muted: var(--brand-red-muted);
+
+    /* Status: active */
+    --status-active: #4ADE80;
+    --status-active-bg: rgba(74, 222, 128, 0.12);
+    --status-active-border: rgba(74, 222, 128, 0.25);
+
+    /* Status: scheduled */
+    --status-scheduled: #38BDF8;
+    --status-scheduled-bg: rgba(56, 189, 248, 0.12);
+    --status-scheduled-border: rgba(56, 189, 248, 0.25);
+
+    /* Status: frozen */
+    --status-frozen: #22D3EE;
+    --status-frozen-bg: rgba(34, 211, 238, 0.12);
+    --status-frozen-border: rgba(34, 211, 238, 0.25);
+
+    /* Status: expired */
+    --status-expired: #A3A3A3;
+    --status-expired-bg: rgba(163, 163, 163, 0.12);
+    --status-expired-border: rgba(163, 163, 163, 0.25);
+
+    /* Status: pending */
+    --status-pending: #FACC15;
+    --status-pending-bg: rgba(250, 204, 21, 0.12);
+    --status-pending-border: rgba(250, 204, 21, 0.25);
+
+    /* Status: approved */
+    --status-approved: #4ADE80;
+    --status-approved-bg: rgba(74, 222, 128, 0.12);
+    --status-approved-border: rgba(74, 222, 128, 0.25);
+
+    /* Status: rejected */
+    --status-rejected: #F87171;
+    --status-rejected-bg: rgba(248, 113, 113, 0.12);
+    --status-rejected-border: rgba(248, 113, 113, 0.25);
+
+    /* Status: paid */
+    --status-paid: #4ADE80;
+    --status-paid-bg: rgba(74, 222, 128, 0.12);
+    --status-paid-border: rgba(74, 222, 128, 0.25);
+
+    /* Status: unpaid */
+    --status-unpaid: #F87171;
+    --status-unpaid-bg: rgba(248, 113, 113, 0.12);
+    --status-unpaid-border: rgba(248, 113, 113, 0.25);
+
+    /* Status: partial */
+    --status-partial: #FACC15;
+    --status-partial-bg: rgba(250, 204, 21, 0.12);
+    --status-partial-border: rgba(250, 204, 21, 0.25);
+
+    /* Status: refunded */
+    --status-refunded: #C084FC;
+    --status-refunded-bg: rgba(192, 132, 252, 0.12);
+    --status-refunded-border: rgba(192, 132, 252, 0.25);
 }
 
+/* =============================================================================
+   05. TENANT BRANDING SCOPE
+   Platform Gold and Cyan remain independent from tenant branding.
+   Inline --tenant-primary values can override the fallback on this container.
+   ============================================================================= */
+
+.tenant-scope {
+    --tenant-primary: var(--brand-gold);
+
+    --tenant-primary-hover:
+        color-mix(in srgb, var(--tenant-primary) 82%, black);
+
+    --tenant-primary-muted:
+        color-mix(in srgb, var(--tenant-primary) 15%, transparent);
+
+    --tenant-primary-border:
+        color-mix(in srgb, var(--tenant-primary) 35%, transparent);
+}
+
+.dark .tenant-scope {
+    --tenant-primary-hover:
+        color-mix(in srgb, var(--tenant-primary) 75%, white);
+}
+
+/* =============================================================================
+   06. BASE STYLES
+   ============================================================================= */
+
 @layer base {
-    * {
-        @apply border-border outline-ring/50;
+    *,
+    ::before,
+    ::after {
+        box-sizing: border-box;
+        @apply border-border;
+    }
+
+    html {
+        scroll-behavior: smooth;
+        -webkit-text-size-adjust: 100%;
+        text-size-adjust: 100%;
     }
 
     body {
-        @apply bg-background text-foreground;
+        @apply bg-background text-foreground font-sans;
+        min-height: 100vh;
+        overflow-x: clip;
+        font-feature-settings: "rlig" 1, "calt" 1;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
     }
 
-    /* FitForge Glassmorphism Utilities */
+    button,
+    input,
+    select,
+    textarea {
+        font: inherit;
+    }
+
+    button {
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    button:disabled,
+    [aria-disabled="true"] {
+        cursor: not-allowed;
+    }
+
+    img,
+    svg,
+    video,
+    canvas {
+        max-width: 100%;
+    }
+
+    img {
+        height: auto;
+    }
+
+    ::selection {
+        background: var(--brand-red-muted);
+        color: var(--foreground);
+    }
+
+    :focus-visible {
+        outline: 2px solid var(--brand-red);
+        outline-offset: 3px;
+    }
+
+    /* Consistent form focus */
+    input:focus-visible,
+    textarea:focus-visible,
+    select:focus-visible {
+        outline-color: var(--brand-red);
+    }
+
+    /* Scrollbars */
+    * {
+        scrollbar-width: thin;
+        scrollbar-color: rgb(148 163 184 / 0.35) transparent;
+    }
+
+    ::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+    }
+
+    ::-webkit-scrollbar-track {
+        background: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+        background: rgb(148 163 184 / 0.30);
+        border-radius: 9999px;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+        background: var(--brand-red);
+    }
+}
+
+/* =============================================================================
+   07. UNIVERSAL GLASS COMPONENTS
+   ============================================================================= */
+
+@layer components {
+
+    /* Standard Athletic Minimal card (replaces translucent neon glass) */
     .glass-card {
-        background: var(--surface-glass);
-        backdrop-filter: blur(20px) saturate(180%);
-        -webkit-backdrop-filter: blur(20px) saturate(180%);
-        border: 1px solid var(--surface-glass-border);
-        box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.25), inset 0 1px 0 var(--surface-glass-highlight);
+        position: relative;
+        isolation: isolate;
+        background: var(--card);
+        border: 1px solid var(--border);
         border-radius: var(--squircle-lg);
-        transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease;
+        box-shadow: var(--shadow-card);
+        transition:
+            border-color var(--motion-normal) var(--ease-standard),
+            box-shadow var(--motion-normal) var(--ease-standard),
+            transform var(--motion-normal) var(--ease-spring);
     }
 
     .glass-card:hover {
-        border-color: rgba(245, 158, 11, 0.3);
-        box-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.35), 0 0 20px -5px var(--brand-gold-muted);
+        border-color: var(--border-strong);
+        box-shadow: var(--shadow-card-hover);
     }
 
+    /* Interactive card */
+    .glass-card-interactive {
+        cursor: pointer;
+        user-select: none;
+        -webkit-user-select: none;
+    }
+
+    .glass-card-interactive:active {
+        transform: scale(0.99);
+    }
+
+    .glass-card-interactive:focus-visible {
+        outline: 2px solid var(--brand-gold);
+        outline-offset: 4px;
+    }
+
+    /* Panels for navigation and secondary surfaces */
     .glass-panel {
-        background: var(--surface-glass);
-        backdrop-filter: blur(28px) saturate(190%);
-        -webkit-backdrop-filter: blur(28px) saturate(190%);
-        border: 1px solid var(--surface-glass-border);
+        background: var(--surface-elevated);
+        border: 1px solid var(--border);
         border-radius: var(--squircle-md);
     }
 
-    .squircle-28 {
-        border-radius: var(--squircle-lg);
-    }
-
-    .squircle-18 {
-        border-radius: var(--squircle-md);
-    }
-
-    .squircle-12 {
+    /* Input */
+    .glass-input {
+        width: 100%;
+        background: var(--surface-input);
+        border: 1px solid var(--border);
         border-radius: var(--squircle-sm);
+        color: var(--foreground);
+        transition:
+            background var(--motion-fast) ease,
+            border-color var(--motion-fast) ease,
+            box-shadow var(--motion-fast) ease;
     }
 
+    .glass-input:hover {
+        background: var(--surface-input-hover);
+        border-color: var(--border-strong);
+    }
+
+    .glass-input:focus,
+    .glass-input:focus-visible {
+        border-color: var(--brand-gold);
+        box-shadow: 0 0 0 3px var(--brand-gold-muted);
+        outline: none;
+    }
+
+    .glass-input::placeholder {
+        color: var(--muted-foreground);
+    }
+
+    /* Universal squircle utilities (Strict Athletic Radii) */
+    .squircle-sm {
+        border-radius: var(--squircle-sm); /* 8px */
+    }
+
+    .squircle-md {
+        border-radius: var(--squircle-md); /* 10px */
+    }
+
+    .squircle-lg {
+        border-radius: var(--squircle-lg); /* 12px */
+    }
+
+    .squircle-xl {
+        border-radius: var(--squircle-xl); /* 14px */
+    }
+
+    .squircle-full {
+        border-radius: 9999px;
+    }
+
+    /* Universal highlights (subtle 1px border highlight, no neon bloom) */
+    .glow-red,
     .glow-gold {
-        box-shadow: 0 0 25px -4px var(--brand-gold-muted);
+        box-shadow: 0 0 0 1px var(--brand-red-muted);
+        border-color: var(--brand-red);
     }
 
     .glow-cyan {
-        box-shadow: 0 0 25px -4px var(--brand-cyan-muted);
+        box-shadow: 0 0 0 1px var(--brand-cyan-muted);
+        border-color: var(--brand-cyan);
+    }
+
+    .glow-tenant {
+        box-shadow: 0 0 0 1px var(--tenant-primary-muted);
+        border-color: var(--tenant-primary);
+    }
+
+    /* Standard page surfaces */
+    .surface-primary {
+        background: var(--surface-primary);
+    }
+
+    .surface-secondary {
+        background: var(--surface-secondary);
+    }
+
+    .surface-elevated {
+        background: var(--surface-elevated);
+    }
+
+    /* Accessible status surfaces */
+    .status-surface {
+        border: 1px solid transparent;
+        border-radius: var(--squircle-sm);
+    }
+
+    .status-active {
+        color: var(--status-active);
+        background: var(--status-active-bg);
+        border-color: var(--status-active-border);
+    }
+
+    .status-scheduled {
+        color: var(--status-scheduled);
+        background: var(--status-scheduled-bg);
+        border-color: var(--status-scheduled-border);
+    }
+
+    .status-frozen {
+        color: var(--status-frozen);
+        background: var(--status-frozen-bg);
+        border-color: var(--status-frozen-border);
+    }
+
+    .status-expired {
+        color: var(--status-expired);
+        background: var(--status-expired-bg);
+        border-color: var(--status-expired-border);
+    }
+
+    .status-pending {
+        color: var(--status-pending);
+        background: var(--status-pending-bg);
+        border-color: var(--status-pending-border);
+    }
+
+    .status-approved {
+        color: var(--status-approved);
+        background: var(--status-approved-bg);
+        border-color: var(--status-approved-border);
+    }
+
+    .status-rejected {
+        color: var(--status-rejected);
+        background: var(--status-rejected-bg);
+        border-color: var(--status-rejected-border);
+    }
+
+    .status-paid {
+        color: var(--status-paid);
+        background: var(--status-paid-bg);
+        border-color: var(--status-paid-border);
+    }
+
+    .status-unpaid {
+        color: var(--status-unpaid);
+        background: var(--status-unpaid-bg);
+        border-color: var(--status-unpaid-border);
+    }
+
+    .status-partial {
+        color: var(--status-partial);
+        background: var(--status-partial-bg);
+        border-color: var(--status-partial-border);
+    }
+
+    .status-refunded {
+        color: var(--status-refunded);
+        background: var(--status-refunded-bg);
+        border-color: var(--status-refunded-border);
+    }
+
+    /* =========================================================================
+       UNIVERSAL ATHLETIC TYPOGRAPHY SCALE (Master Single Source of Truth)
+       Mirrors the Welcome & SaaS Feature Marketing Page Typography Aesthetic.
+       Updating typography rules here changes every view system-wide.
+       ========================================================================= */
+    .type-hero {
+        font-family: var(--font-sans);
+        font-size: clamp(2.25rem, 5vw, 3.75rem);
+        font-weight: 900;
+        letter-spacing: -0.035em;
+        line-height: 1.08;
+        color: var(--foreground);
+    }
+
+    .type-h1 {
+        font-family: var(--font-mono);
+        font-size: clamp(1.5rem, 3vw, 1.875rem);
+        font-weight: 900;
+        letter-spacing: -0.025em;
+        line-height: 1.2;
+        color: var(--foreground);
+    }
+
+    .type-h2 {
+        font-family: var(--font-sans);
+        font-size: clamp(1.5rem, 4vw, 2.25rem);
+        font-weight: 900;
+        letter-spacing: -0.025em;
+        line-height: 1.2;
+        color: var(--foreground);
+    }
+
+    .type-h3 {
+        font-family: var(--font-sans);
+        font-size: 1.125rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        line-height: 1.35;
+        color: var(--foreground);
+    }
+
+    .type-h4 {
+        font-family: var(--font-sans);
+        font-size: 1rem;
+        font-weight: 700;
+        letter-spacing: -0.015em;
+        line-height: 1.4;
+        color: var(--foreground);
+    }
+
+    .type-eyebrow {
+        font-family: var(--font-sans);
+        font-size: 0.75rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.12em;
+        color: var(--brand-red);
+        display: inline-flex;
+        align-items: center;
+        gap: 0.375rem;
+    }
+
+    .type-kicker {
+        font-family: var(--font-sans);
+        font-size: 0.625rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--muted-foreground);
+    }
+
+    .type-metric {
+        font-family: var(--font-mono);
+        font-weight: 900;
+        letter-spacing: -0.03em;
+        color: var(--foreground);
+    }
+
+    .type-lead {
+        font-family: var(--font-sans);
+        font-size: clamp(1rem, 1.5vw, 1.125rem);
+        font-weight: 400;
+        line-height: 1.625;
+        color: var(--muted-foreground);
+    }
+
+    .type-body {
+        font-family: var(--font-sans);
+        font-size: 0.875rem;
+        font-weight: 400;
+        line-height: 1.5;
+        color: var(--muted-foreground);
+    }
+
+    .type-caption {
+        font-family: var(--font-sans);
+        font-size: 0.6875rem;
+        font-weight: 400;
+        line-height: 1.4;
+        color: var(--muted-foreground);
+    }
+
+    .type-pill {
+        font-family: var(--font-sans);
+        font-size: 0.6875rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+    }
+
+    /* Universal Athletic Pill Badges */
+    .badge-athletic {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        border-radius: 9999px;
+        padding: 0.375rem 0.875rem;
+        font-size: 0.75rem;
+        font-weight: 700;
+        box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+    }
+    .badge-athletic-red,
+    .badge-athletic-gold {
+        border: 1px solid rgba(240, 24, 36, 0.3);
+        background: rgba(240, 24, 36, 0.1);
+        color: var(--brand-red);
+    }
+    .badge-athletic-cyan {
+        border: 1px solid rgba(56, 189, 248, 0.3);
+        background: rgba(56, 189, 248, 0.1);
+        color: var(--brand-cyan);
+    }
+
+    /* =========================================================================
+       LIQUID GLASS DISPLAY 3.0 (Master Components & Utilities)
+       ========================================================================= */
+    .liquid-glass-card {
+        position: relative;
+        background: var(--surface-glass);
+        backdrop-filter: blur(28px) saturate(190%) brightness(106%);
+        -webkit-backdrop-filter: blur(28px) saturate(190%) brightness(106%);
+        border: 1px solid var(--surface-glass-border);
+        border-radius: var(--squircle-xl);
+        box-shadow: 0 14px 34px -4px rgba(0, 0, 0, 0.45);
+        transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.28s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.28s ease;
+        overflow: hidden;
+    }
+
+    .liquid-glass-card::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 1px;
+        background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.3), transparent);
+        pointer-events: none;
+        z-index: 2;
+    }
+
+    .liquid-glass-card:hover {
+        transform: translateY(-3px) scale(1.006);
+        border-color: var(--surface-glass-card-border-hover);
+        box-shadow: 0 20px 45px -4px rgba(0, 0, 0, 0.55), 0 0 24px var(--brand-gold-muted);
+    }
+
+    .liquid-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.5rem;
+        padding: 0.75rem 1.375rem;
+        border-radius: var(--squircle-md);
+        font-weight: 600;
+        font-size: 0.875rem;
+        transition: all 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+        cursor: pointer;
+        position: relative;
+        overflow: hidden;
+        user-select: none;
+    }
+
+    .liquid-btn:active {
+        transform: scale(0.975);
+    }
+
+    .liquid-btn-red,
+    .liquid-btn-gold {
+        background: linear-gradient(135deg, var(--brand-red) 0%, var(--brand-red-hover) 100%);
+        color: #ffffff;
+        box-shadow: 0 10px 24px -4px rgba(240, 24, 36, 0.4);
+        border: 1px solid rgba(255, 255, 255, 0.25);
+    }
+
+    .liquid-btn-red:hover,
+    .liquid-btn-gold:hover {
+        transform: translateY(-2px) scale(1.01);
+        box-shadow: 0 16px 32px -4px rgba(240, 24, 36, 0.5);
+        color: #ffffff;
+    }
+
+    .liquid-btn-glass {
+        background: rgba(255, 255, 255, 0.08);
+        backdrop-filter: blur(18px) saturate(180%);
+        -webkit-backdrop-filter: blur(18px) saturate(180%);
+        border: 1px solid var(--surface-glass-border);
+        color: var(--foreground);
+    }
+
+    .liquid-btn-glass:hover {
+        background: rgba(255, 255, 255, 0.15);
+        transform: translateY(-2px);
+    }
+}
+
+/* =============================================================================
+   08. MOTION UTILITIES
+   ============================================================================= */
+
+@keyframes fade-in {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes slide-up {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes scale-in {
+    from {
+        opacity: 0;
+        transform: scale(0.97);
+    }
+
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+/* =============================================================================
+   09. GLASS FALLBACKS
+   ============================================================================= */
+
+@supports not (backdrop-filter: blur(1px)) {
+    .glass-card,
+    .glass-panel {
+        background: var(--surface-elevated);
+    }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+    .glass-card,
+    .glass-panel {
+        background: var(--surface-elevated);
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+    }
+}
+
+/* =============================================================================
+   10. REDUCED MOTION ACCESSIBILITY
+   ============================================================================= */
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        transition-delay: 0ms !important;
+    }
+
+    .glass-card-interactive:active {
+        transform: none;
+    }
+}
+
+/* =============================================================================
+   11. RESPONSIVE HELPERS
+   ============================================================================= */
+
+@media (max-width: 640px) {
+    .glass-card {
+        border-radius: var(--squircle-lg);
+    }
+
+    .glass-panel {
+        border-radius: var(--squircle-md);
     }
 }

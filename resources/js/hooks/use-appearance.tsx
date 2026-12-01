@@ -70,6 +70,14 @@ const mediaQuery = (): MediaQueryList | null => {
 
 const handleSystemThemeChange = (): void => applyTheme(currentAppearance);
 
+const handleStorageChange = (event: StorageEvent): void => {
+    if (event.key === 'appearance' && event.newValue) {
+        currentAppearance = event.newValue as Appearance;
+        applyTheme(currentAppearance);
+        notify();
+    }
+};
+
 export function initializeTheme(): void {
     if (typeof window === 'undefined') {
         return;
@@ -85,6 +93,9 @@ export function initializeTheme(): void {
 
     // Set up system theme change listener
     mediaQuery()?.addEventListener('change', handleSystemThemeChange);
+
+    // Set up cross-tab synchronization listener
+    window.addEventListener('storage', handleStorageChange);
 }
 
 export function useAppearance(): UseAppearanceReturn {

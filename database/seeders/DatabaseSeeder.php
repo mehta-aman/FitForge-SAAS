@@ -32,6 +32,13 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
+        app(\App\Services\TenantContext::class)->runWithoutTenant(function () {
+            $this->seedDatabase();
+        });
+    }
+
+    protected function seedDatabase(): void
+    {
         // Reset cached roles and permissions
         app()[PermissionRegistrar::class]->forgetCachedPermissions();
 
@@ -71,6 +78,8 @@ class DatabaseSeeder extends Seeder
             'manage_attendance',
             'view_attendance',
             'view_qr_poster',
+            // Platform Super Admin
+            'super_admin.impersonate',
         ];
 
         foreach ($permissions as $perm) {
@@ -89,6 +98,7 @@ class DatabaseSeeder extends Seeder
                 'email_verified_at' => Carbon::now(),
             ]
         );
+        $superAdmin->grantSuperAdminImpersonatePermission();
 
         // 3. Create Gym Owner (Aman Mehta)
         $owner = User::firstOrCreate(
@@ -227,7 +237,7 @@ class DatabaseSeeder extends Seeder
         // Owner gets ALL permissions
         $roleOwner->syncPermissions($permissions);
 
-        // Manager gets operational + refunds, NO gross financial permissions
+        // Manager gets operational + assigned refund review, NO gross financial permissions (Option A)
         $roleManager->syncPermissions([
             'manage_plans',
             'manage_categories',
@@ -237,9 +247,6 @@ class DatabaseSeeder extends Seeder
             'manage_financial_policies',
             'refunds.view_assigned',
             'refunds.request',
-            'refunds.approve',
-            'refunds.reject',
-            'refunds.process',
             'view_member_profile',
             'manage_routines',
             'manage_measurements',
@@ -566,5 +573,8 @@ class DatabaseSeeder extends Seeder
                 'claimed_at' => Carbon::now()->subDays(1),
             ]
         );
+
+        // 19. Seed 430-Exercise Catalog and Preset Workout Splits
+        $this->call(MasterExerciseCatalogSeeder::class);
     }
 }

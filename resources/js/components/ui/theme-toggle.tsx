@@ -17,22 +17,22 @@ export function ThemeToggle({ variant = 'pill', className }: ThemeToggleProps) {
             <button
                 type="button"
                 onClick={() => updateAppearance(isDark ? 'light' : 'dark')}
-                aria-label="Toggle theme"
+                aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
                 className={cn(
-                    'relative flex h-9 w-9 items-center justify-center rounded-[12px] border border-border/80 bg-background/60 backdrop-blur-md text-foreground transition-transform active:scale-95 hover:bg-muted/60',
+                    'relative flex h-9 w-9 min-h-[36px] min-w-[36px] items-center justify-center rounded-[8px] border border-border bg-card text-foreground transition-transform active:scale-95 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red/50 cursor-pointer',
                     className
                 )}
             >
                 {isDark ? (
-                    <Sun className="h-4 w-4 text-amber-400 transition-all" />
+                    <Sun className="h-4 w-4 text-brand-red transition-all" aria-hidden="true" />
                 ) : (
-                    <Moon className="h-4 w-4 text-sky-600 transition-all" />
+                    <Moon className="h-4 w-4 text-foreground transition-all" aria-hidden="true" />
                 )}
             </button>
         );
     }
 
-    const options: { value: Appearance; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    const options: { value: Appearance; label: string; icon: React.ComponentType<{ className?: string; 'aria-hidden'?: boolean | 'true' | 'false' }> }[] = [
         { value: 'light', label: 'Light', icon: Sun },
         { value: 'dark', label: 'Dark', icon: Moon },
         { value: 'system', label: 'System', icon: Laptop },
@@ -41,7 +41,7 @@ export function ThemeToggle({ variant = 'pill', className }: ThemeToggleProps) {
     return (
         <div
             className={cn(
-                'inline-flex items-center gap-1 rounded-[14px] border border-border/70 bg-muted/40 p-1 backdrop-blur-md',
+                'inline-flex items-center gap-1 rounded-[8px] border border-border bg-muted/40 p-1',
                 className
             )}
         >
@@ -52,14 +52,23 @@ export function ThemeToggle({ variant = 'pill', className }: ThemeToggleProps) {
                         key={value}
                         type="button"
                         onClick={() => updateAppearance(value)}
+                        aria-label={`Set appearance to ${label}`}
+                        aria-pressed={isActive}
                         className={cn(
-                            'flex items-center gap-1.5 rounded-[10px] px-2.5 py-1 text-xs font-medium transition-all select-none',
+                            'flex items-center gap-1.5 rounded-[6px] px-2.5 py-1 text-xs font-medium transition-all select-none cursor-pointer',
                             isActive
-                                ? 'bg-background text-foreground shadow-sm font-semibold'
+                                ? 'bg-card text-foreground shadow-xs font-semibold'
                                 : 'text-muted-foreground hover:text-foreground'
                         )}
                     >
-                        <Icon className={cn('h-3.5 w-3.5', isActive && value === 'dark' && 'text-amber-400', isActive && value === 'light' && 'text-amber-600')} />
+                        <Icon
+                            className={cn(
+                                'h-3.5 w-3.5 shrink-0',
+                                isActive && value === 'dark' && 'text-brand-red',
+                                isActive && value === 'light' && 'text-brand-red'
+                            )}
+                            aria-hidden="true"
+                        />
                         <span className="hidden sm:inline">{label}</span>
                     </button>
                 );

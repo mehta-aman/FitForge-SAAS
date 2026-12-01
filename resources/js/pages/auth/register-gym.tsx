@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Head, Link, useForm } from '@inertiajs/react';
 import { GlassCard } from '@/components/ui/glass-card';
 import { SquircleButton } from '@/components/ui/squircle-button';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
+import { BrandLogo } from '@/components/brand-logo';
+import { PageTransition, ScrollReveal } from '@/components/ui/animated';
 import {
     Building2,
     Shield,
@@ -20,6 +22,8 @@ import {
     Percent,
     Palette,
     LoaderCircle,
+    CheckCircle2,
+    AlertCircle,
 } from 'lucide-react';
 
 export default function RegisterGym() {
@@ -47,6 +51,45 @@ export default function RegisterGym() {
         min_initial_payment_val: '50',
     });
 
+    const [slugStatus, setSlugStatus] = useState<{
+        checking: boolean;
+        available: boolean | null;
+        message: string;
+    }>({
+        checking: false,
+        available: null,
+        message: '',
+    });
+
+    useEffect(() => {
+        if (!data.slug || data.slug.length < 3) {
+            setSlugStatus({ checking: false, available: null, message: '' });
+            return;
+        }
+
+        setSlugStatus((prev) => ({ ...prev, checking: true }));
+
+        const timer = setTimeout(async () => {
+            try {
+                const res = await fetch(`/api/gyms/check-slug?slug=${encodeURIComponent(data.slug)}`);
+                const json = await res.json();
+                setSlugStatus({
+                    checking: false,
+                    available: json.available,
+                    message: json.message,
+                });
+            } catch (err) {
+                setSlugStatus({
+                    checking: false,
+                    available: null,
+                    message: 'Network error verifying subdomain.',
+                });
+            }
+        }, 400);
+
+        return () => clearTimeout(timer);
+    }, [data.slug]);
+
     const handleSlugChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const raw = e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-');
         setData('slug', raw);
@@ -56,6 +99,10 @@ export default function RegisterGym() {
         if (step === 1) {
             if (!data.name || !data.slug) {
                 alert('Please enter your Gym Name and Subdomain Slug.');
+                return;
+            }
+            if (slugStatus.available === false) {
+                alert(slugStatus.message || 'The specified subdomain is not available.');
                 return;
             }
             setStep(2);
@@ -84,20 +131,18 @@ export default function RegisterGym() {
     };
 
     return (
-        <div className="min-h-screen bg-background text-foreground antialiased selection:bg-amber-500 selection:text-slate-950 flex flex-col justify-between p-4 sm:p-6 lg:p-8">
+        <PageTransition className="min-h-screen bg-background text-foreground antialiased selection:bg-amber-500 selection:text-slate-950 flex flex-col justify-between p-4 sm:p-6 lg:p-8">
             <Head title="Register Your Gym — FitForge SaaS Onboarding" />
 
             {/* Header */}
             <header className="max-w-5xl mx-auto w-full flex items-center justify-between py-4">
                 <Link href="/" className="flex items-center gap-2.5">
-                    <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-amber-500 via-indigo-600 to-sky-400 p-[1px] shadow-lg shadow-indigo-500/20">
-                        <div className="w-full h-full bg-slate-950/90 rounded-[15px] flex items-center justify-center">
-                            <Building2 className="w-5 h-5 text-amber-400" />
-                        </div>
-                    </div>
-                    <span className="font-bold text-xl tracking-tight bg-gradient-to-r from-slate-100 via-slate-200 to-slate-400 bg-clip-text text-transparent">
-                        FitForge <span className="text-amber-400 font-black">SaaS</span>
-                    </span>
+                    <BrandLogo
+                        variant="primary"
+                        size="md"
+                        className="h-8 sm:h-9 w-auto"
+                        priority
+                    />
                 </Link>
 
                 <div className="flex items-center gap-3">
@@ -113,6 +158,16 @@ export default function RegisterGym() {
 
             {/* Main Content */}
             <main className="max-w-3xl mx-auto w-full my-auto py-8">
+                {/* Centered Stacked Logo */}
+                <div className="flex justify-center mb-6">
+                    <BrandLogo
+                        variant="stacked"
+                        size="lg"
+                        className="h-14 sm:h-16 w-auto"
+                        priority
+                    />
+                </div>
+
                 {/* Stepper Telemetry */}
                 <div className="mb-8">
                     <div className="flex items-center justify-between max-w-xs mx-auto mb-3">
@@ -204,12 +259,29 @@ export default function RegisterGym() {
                                                 .fitforge.app
                                             </span>
                                         </div>
-                                        <p className="text-[11px] text-muted-foreground mt-1.5 font-mono">
-                                            Public URL:{' '}
-                                            <span className="text-amber-400">
-                                                https://{data.slug || 'your-gym'}.fitforge.app
-                                            </span>
-                                        </p>
+                                        <div className="mt-1.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] font-mono">
+                                            <p className="text-muted-foreground">
+                                                Public URL:{' '}
+                                                <span className="text-amber-400">
+                                                    https://{data.slug || 'your-gym'}.fitforge.app
+                                                </span>
+                                            </p>
+                                            {slugStatus.checking && (
+                                                <span className="flex items-center gap-1 text-muted-foreground">
+                                                    <LoaderCircle className="w-3.5 h-3.5 animate-spin" /> Verifying...
+                                                </span>
+                                            )}
+                                            {!slugStatus.checking && slugStatus.available === true && (
+                                                <span className="flex items-center gap-1 text-emerald-400 font-bold">
+                                                    <CheckCircle2 className="w-3.5 h-3.5" /> Available
+                                                </span>
+                                            )}
+                                            {!slugStatus.checking && slugStatus.available === false && (
+                                                <span className="flex items-center gap-1 text-rose-400 font-bold">
+                                                    <AlertCircle className="w-3.5 h-3.5" /> {slugStatus.message}
+                                                </span>
+                                            )}
+                                        </div>
                                         {errors.slug && <p className="text-xs text-rose-400 mt-1">{errors.slug}</p>}
                                     </div>
 
@@ -512,6 +584,6 @@ export default function RegisterGym() {
             <footer className="max-w-5xl mx-auto w-full text-center py-4 text-xs text-muted-foreground">
                 FitForge SaaS Platform &copy; {new Date().getFullYear()} &middot; Multi-Tenant Commercial Gym Management Engine
             </footer>
-        </div>
+        </PageTransition>
     );
 }

@@ -14,8 +14,15 @@ void createInertiaApp({
         switch (true) {
             case name === 'welcome':
             case name === 'kiosk':
+            case name === 'receipt':
+            case name === 'gym/portal':
             case name === 'design-system':
             case name === 'auth/login':
+            case name === 'auth/register-gym':
+            case name === 'auth/register-gym-success':
+            case name.startsWith('super-admin/'):
+            case name === 'workspaces/member':
+            case name === 'dashboard':
                 return null;
             case name.startsWith('auth/'):
                 return AuthLayout;

@@ -17,11 +17,19 @@ class Workout extends Model
         'user_id',
         'creator_id',
         'name',
+        'day_of_week',
+        'is_preset',
+        'preset_slug',
         'difficulty',
         'goal',
         'target_muscle',
         'duration_minutes',
         'notes',
+    ];
+
+    protected $casts = [
+        'is_preset' => 'boolean',
+        'duration_minutes' => 'integer',
     ];
 
     public function gym(): BelongsTo

@@ -37,9 +37,58 @@ class ProcessMembershipFreezes extends Command
             return self::FAILURE;
         }
 
+        $tenantContext = app(\App\Services\TenantContext::class);
+
+        if ($gym) {
+            if ($gym->status !== 'active') {
+                $this->warn("Gym with ID {$gymId} [{$gym->name}] is not active (status: {$gym->status}). Skipping processing.");
+                return self::SUCCESS;
+            }
+
+            try {
+                $tenantContext->setTenant($gym);
+                $this->processGym($lifecycleService, $gym);
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::error("Failed processing membership lifecycle for gym [{$gym->name}] (#{$gym->id}): " . $e->getMessage(), [
+                    'gym_id' => $gym->id,
+                    'exception' => $e,
+                ]);
+                $this->error("Failed processing membership lifecycle for gym [{$gym->name}]: " . $e->getMessage());
+                return self::FAILURE;
+            } finally {
+                $tenantContext->reset();
+            }
+        } else {
+            $activeGyms = Gym::where('status', 'active')->cursor();
+            foreach ($activeGyms as $activeGym) {
+                try {
+                    $tenantContext->setTenant($activeGym);
+                    $this->processGym($lifecycleService, $activeGym);
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::error("Failed processing membership lifecycle for gym [{$activeGym->name}] (#{$activeGym->id}): " . $e->getMessage(), [
+                        'gym_id' => $activeGym->id,
+                        'exception' => $e,
+                    ]);
+                    $this->error("Error processing gym [{$activeGym->name}] (#{$activeGym->id}): " . $e->getMessage());
+                } finally {
+                    $tenantContext->reset();
+                }
+            }
+        }
+
+        $this->info('Membership freeze and lifecycle processing completed successfully.');
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * Process membership lifecycle events for a specific gym under active tenant context.
+     */
+    protected function processGym(MembershipLifecycleService $lifecycleService, Gym $gym): void
+    {
         // 1. Process expired freezes
         $freezeResult = $lifecycleService->processExpiredFreezes($gym);
-        $this->line("Found {$freezeResult['total_found']} expired freeze(s). Processed: {$freezeResult['processed_count']}, Failed: {$freezeResult['failed_count']}.");
+        $this->line("Found {$freezeResult['total_found']} expired freeze(s) for [{$gym->name}]. Processed: {$freezeResult['processed_count']}, Failed: {$freezeResult['failed_count']}.");
 
         foreach ($freezeResult['processed'] as $item) {
             $this->info(" -> Freeze #{$item['freeze_id']} (Booking #{$item['booking_id']}) resumed. Extended by {$item['extended_days']} day(s) to {$item['new_expire_date']}.");
@@ -51,10 +100,6 @@ class ProcessMembershipFreezes extends Command
 
         // 2. Process scheduled and expired membership transitions
         $transitions = $lifecycleService->processScheduledTransitions($gym);
-        $this->line("Transitioned {$transitions['activated']} scheduled pass(es) to active, and {$transitions['expired']} pass(es) to expired.");
-
-        $this->info('Membership freeze and lifecycle processing completed successfully.');
-
-        return self::SUCCESS;
+        $this->line("Transitioned {$transitions['activated']} scheduled pass(es) to active, and {$transitions['expired']} pass(es) to expired for [{$gym->name}].");
     }
 }

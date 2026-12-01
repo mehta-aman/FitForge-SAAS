@@ -12,10 +12,14 @@ export type StatusType =
     | 'paid'
     | 'unpaid'
     | 'partial'
-    | 'refunded';
+    | 'refunded'
+    | 'suspended'
+    | 'cancelled'
+    | 'inactive'
+    | 'verified';
 
 export interface StatusBadgeProps {
-    status: StatusType;
+    status: StatusType | string;
     label?: string;
     size?: 'sm' | 'md';
     showDot?: boolean;
@@ -35,84 +39,112 @@ export function StatusBadge({
     > = {
         active: {
             label: 'Active',
-            bg: 'bg-emerald-500/10 dark:bg-emerald-500/15',
-            text: 'text-emerald-700 dark:text-emerald-400',
-            dot: 'bg-emerald-500',
-            border: 'border-emerald-500/25',
+            bg: 'bg-status-active-bg',
+            text: 'text-status-active',
+            dot: 'bg-status-active',
+            border: 'border-status-active-border',
         },
         scheduled: {
             label: 'Scheduled',
-            bg: 'bg-sky-500/10 dark:bg-sky-500/15',
-            text: 'text-sky-700 dark:text-sky-400',
-            dot: 'bg-sky-500',
-            border: 'border-sky-500/25',
+            bg: 'bg-status-scheduled-bg',
+            text: 'text-status-scheduled',
+            dot: 'bg-status-scheduled',
+            border: 'border-status-scheduled-border',
         },
         frozen: {
             label: 'Frozen',
-            bg: 'bg-cyan-500/10 dark:bg-cyan-500/15',
-            text: 'text-cyan-700 dark:text-cyan-400',
-            dot: 'bg-cyan-500',
-            border: 'border-cyan-500/25',
+            bg: 'bg-status-frozen-bg',
+            text: 'text-status-frozen',
+            dot: 'bg-status-frozen',
+            border: 'border-status-frozen-border',
         },
         expired: {
             label: 'Expired',
-            bg: 'bg-zinc-500/10 dark:bg-zinc-500/15',
-            text: 'text-zinc-700 dark:text-zinc-400',
-            dot: 'bg-zinc-400',
-            border: 'border-zinc-500/25',
+            bg: 'bg-status-expired-bg',
+            text: 'text-status-expired',
+            dot: 'bg-status-expired',
+            border: 'border-status-expired-border',
         },
         pending: {
             label: 'Pending',
-            bg: 'bg-amber-500/10 dark:bg-amber-500/15',
-            text: 'text-amber-700 dark:text-amber-400',
-            dot: 'bg-amber-500',
-            border: 'border-amber-500/25',
+            bg: 'bg-status-pending-bg',
+            text: 'text-status-pending',
+            dot: 'bg-status-pending',
+            border: 'border-status-pending-border',
         },
         approved: {
             label: 'Approved',
-            bg: 'bg-emerald-500/10 dark:bg-emerald-500/15',
-            text: 'text-emerald-700 dark:text-emerald-400',
-            dot: 'bg-emerald-500',
-            border: 'border-emerald-500/25',
+            bg: 'bg-status-approved-bg',
+            text: 'text-status-approved',
+            dot: 'bg-status-approved',
+            border: 'border-status-approved-border',
         },
         rejected: {
             label: 'Rejected',
-            bg: 'bg-rose-500/10 dark:bg-rose-500/15',
-            text: 'text-rose-700 dark:text-rose-400',
-            dot: 'bg-rose-500',
-            border: 'border-rose-500/25',
+            bg: 'bg-status-rejected-bg',
+            text: 'text-status-rejected',
+            dot: 'bg-status-rejected',
+            border: 'border-status-rejected-border',
         },
         paid: {
             label: 'Paid',
-            bg: 'bg-emerald-500/10 dark:bg-emerald-500/15',
-            text: 'text-emerald-700 dark:text-emerald-400',
-            dot: 'bg-emerald-500',
-            border: 'border-emerald-500/25',
+            bg: 'bg-status-paid-bg',
+            text: 'text-status-paid',
+            dot: 'bg-status-paid',
+            border: 'border-status-paid-border',
         },
         unpaid: {
             label: 'Unpaid',
-            bg: 'bg-rose-500/10 dark:bg-rose-500/15',
-            text: 'text-rose-700 dark:text-rose-400',
-            dot: 'bg-rose-500',
-            border: 'border-rose-500/25',
+            bg: 'bg-status-unpaid-bg',
+            text: 'text-status-unpaid',
+            dot: 'bg-status-unpaid',
+            border: 'border-status-unpaid-border',
         },
         partial: {
             label: 'Partial',
-            bg: 'bg-amber-500/10 dark:bg-amber-500/15',
-            text: 'text-amber-700 dark:text-amber-400',
-            dot: 'bg-amber-500',
-            border: 'border-amber-500/25',
+            bg: 'bg-status-partial-bg',
+            text: 'text-status-partial',
+            dot: 'bg-status-partial',
+            border: 'border-status-partial-border',
         },
         refunded: {
             label: 'Refunded',
-            bg: 'bg-purple-500/10 dark:bg-purple-500/15',
-            text: 'text-purple-700 dark:text-purple-400',
-            dot: 'bg-purple-500',
-            border: 'border-purple-500/25',
+            bg: 'bg-status-refunded-bg',
+            text: 'text-status-refunded',
+            dot: 'bg-status-refunded',
+            border: 'border-status-refunded-border',
+        },
+        suspended: {
+            label: 'Suspended',
+            bg: 'bg-rose-500/15',
+            text: 'text-rose-400',
+            dot: 'bg-rose-400',
+            border: 'border-rose-500/30',
+        },
+        cancelled: {
+            label: 'Cancelled',
+            bg: 'bg-muted',
+            text: 'text-muted-foreground',
+            dot: 'bg-muted-foreground',
+            border: 'border-border',
+        },
+        inactive: {
+            label: 'Inactive',
+            bg: 'bg-muted',
+            text: 'text-muted-foreground',
+            dot: 'bg-muted-foreground',
+            border: 'border-border',
+        },
+        verified: {
+            label: 'Verified',
+            bg: 'bg-emerald-500/15',
+            text: 'text-emerald-400',
+            dot: 'bg-emerald-400',
+            border: 'border-emerald-500/30',
         },
     };
 
-    const config = statusConfig[status] || {
+    const config = (statusConfig as Record<string, { label: string; bg: string; text: string; dot: string; border: string }>)[status] || {
         label: status,
         bg: 'bg-muted',
         text: 'text-muted-foreground',
@@ -123,7 +155,7 @@ export function StatusBadge({
     return (
         <span
             className={cn(
-                'inline-flex items-center gap-1.5 font-medium border rounded-full select-none',
+                'inline-flex items-center gap-1.5 font-semibold border rounded-[6px] select-none transition-colors duration-150',
                 config.bg,
                 config.text,
                 config.border,
@@ -133,8 +165,9 @@ export function StatusBadge({
         >
             {showDot && (
                 <span
+                    aria-hidden="true"
                     className={cn(
-                        'rounded-full animate-pulse',
+                        'rounded-full shrink-0',
                         config.dot,
                         size === 'sm' ? 'h-1.5 w-1.5' : 'h-2 w-2'
                     )}

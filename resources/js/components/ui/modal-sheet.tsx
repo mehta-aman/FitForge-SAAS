@@ -35,13 +35,15 @@ export function ModalSheet({
             <SheetContent
                 side={side}
                 className={cn(
-                    'bg-background/95 backdrop-blur-xl border-border flex flex-col',
-                    side === 'bottom' && 'rounded-t-[28px] max-h-[85vh]',
+                    'bg-card border-border flex flex-col shadow-xl',
+                    side === 'right' && 'w-full sm:max-w-md md:max-w-lg',
+                    side === 'left' && 'w-full sm:max-w-md md:max-w-lg',
+                    side === 'bottom' && 'rounded-t-[14px] max-h-[90vh]',
                     className
                 )}
             >
-                <SheetHeader className="pb-4 border-b border-border/60">
-                    <SheetTitle className="text-lg font-bold text-foreground">
+                <SheetHeader className="pb-4 border-b border-border">
+                    <SheetTitle className="text-base font-semibold text-foreground">
                         {title}
                     </SheetTitle>
                     {description && (
@@ -51,12 +53,12 @@ export function ModalSheet({
                     )}
                 </SheetHeader>
 
-                <div className="flex-1 overflow-y-auto py-4">
+                <div className="flex-1 overflow-y-auto py-4 px-1">
                     {children}
                 </div>
 
                 {footer && (
-                    <SheetFooter className="pt-4 border-t border-border/60">
+                    <SheetFooter className="pt-4 border-t border-border">
                         {footer}
                     </SheetFooter>
                 )}

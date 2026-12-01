@@ -8,6 +8,8 @@ import { DataTable } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ModalSheet } from '@/components/ui/modal-sheet';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
+import { BrandLogo } from '@/components/brand-logo';
+import { BRAND_COLORS, BRAND_SLOGAN, LogoVariant } from '@/config/brand';
 import {
     Dumbbell,
     Users,
@@ -120,6 +122,113 @@ export default function DesignSystemShowcase() {
                         </div>
                     </div>
                 </div>
+
+                {/* Section 0: Brand Identity & Master Logo System */}
+                <section className="space-y-4">
+                    <div className="flex items-center justify-between">
+                        <h2 className="text-base font-bold text-foreground flex items-center gap-2">
+                            <Sparkles className="h-4 w-4 text-brand-red" />
+                            <span>FitForge Brand Identity System</span>
+                        </h2>
+                        <span className="font-mono text-xs text-muted-foreground uppercase tracking-widest">{BRAND_SLOGAN}</span>
+                    </div>
+
+                    {/* Brand Color Tokens Palette */}
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                        <div className="p-3.5 rounded-xl border border-border/60 bg-[#080808] text-white">
+                            <div className="text-xs font-bold">Carbon Black</div>
+                            <div className="text-[10px] font-mono text-zinc-400 mt-0.5">{BRAND_COLORS.carbonBlack}</div>
+                            <div className="text-[9px] uppercase tracking-wider text-zinc-500 mt-2">Primary Dark</div>
+                        </div>
+                        <div className="p-3.5 rounded-xl border border-border/60 bg-[#151515] text-white">
+                            <div className="text-xs font-bold">Graphite</div>
+                            <div className="text-[10px] font-mono text-zinc-400 mt-0.5">{BRAND_COLORS.graphite}</div>
+                            <div className="text-[9px] uppercase tracking-wider text-zinc-500 mt-2">Surface Dark</div>
+                        </div>
+                        <div className="p-3.5 rounded-xl border border-border/60 bg-[#F01824] text-white shadow-sm shadow-red-500/20">
+                            <div className="text-xs font-bold">Racing Red</div>
+                            <div className="text-[10px] font-mono text-white/80 mt-0.5">{BRAND_COLORS.racingRed}</div>
+                            <div className="text-[9px] uppercase tracking-wider text-white/70 mt-2">Primary Accent</div>
+                        </div>
+                        <div className="p-3.5 rounded-xl border border-border/60 bg-[#FFFFFF] text-black">
+                            <div className="text-xs font-bold">Pure White</div>
+                            <div className="text-[10px] font-mono text-zinc-600 mt-0.5">{BRAND_COLORS.white}</div>
+                            <div className="text-[9px] uppercase tracking-wider text-zinc-500 mt-2">High Contrast</div>
+                        </div>
+                        <div className="p-3.5 rounded-xl border border-border/60 bg-[#777777] text-white">
+                            <div className="text-xs font-bold">Steel Grey</div>
+                            <div className="text-[10px] font-mono text-white/80 mt-0.5">{BRAND_COLORS.steelGrey}</div>
+                            <div className="text-[9px] uppercase tracking-wider text-white/70 mt-2">Neutral Tone</div>
+                        </div>
+                    </div>
+
+                    {/* Logo Variants Matrix */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
+                        <GlassCard className="p-5 flex flex-col items-center justify-between text-center gap-3">
+                            <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Primary Lockup</div>
+                            <div className="py-2 flex items-center justify-center min-h-[60px]">
+                                <BrandLogo variant="primary" size="md" className="h-9 w-auto" />
+                            </div>
+                            <span className="text-[10px] text-muted-foreground font-mono">Horizontal SaaS Header</span>
+                        </GlassCard>
+
+                        <GlassCard className="p-5 flex flex-col items-center justify-between text-center gap-3">
+                            <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">F Monogram</div>
+                            <div className="py-2 flex items-center justify-center min-h-[60px]">
+                                <BrandLogo variant="symbol" size="md" className="h-9 w-auto" />
+                            </div>
+                            <span className="text-[10px] text-muted-foreground font-mono">Collapsed Sidebar & Icons</span>
+                        </GlassCard>
+
+                        <GlassCard className="p-5 flex flex-col items-center justify-between text-center gap-3">
+                            <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Stacked Lockup</div>
+                            <div className="py-2 flex items-center justify-center min-h-[60px]">
+                                <BrandLogo variant="stacked" size="md" className="h-10 w-auto" />
+                            </div>
+                            <span className="text-[10px] text-muted-foreground font-mono">Authentication Views</span>
+                        </GlassCard>
+
+                        <GlassCard className="p-5 flex flex-col items-center justify-between text-center gap-3">
+                            <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Hexagon Emblem</div>
+                            <div className="py-2 flex items-center justify-center min-h-[60px]">
+                                <BrandLogo variant="emblem" size="md" className="h-10 w-auto" />
+                            </div>
+                            <span className="text-[10px] text-muted-foreground font-mono">Secondary Brand Badge</span>
+                        </GlassCard>
+
+                        <GlassCard className="p-5 flex flex-col items-center justify-between text-center gap-3">
+                            <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Promotional Mark</div>
+                            <div className="py-2 flex items-center justify-center min-h-[60px]">
+                                <BrandLogo variant="promotional" size="sm" className="h-7 w-auto" />
+                            </div>
+                            <span className="text-[10px] text-muted-foreground font-mono">Marketing & Banners</span>
+                        </GlassCard>
+
+                        <GlassCard className="p-5 flex flex-col items-center justify-between text-center gap-3">
+                            <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Athletic Edition</div>
+                            <div className="py-2 flex items-center justify-center min-h-[60px]">
+                                <BrandLogo variant="fitness" size="md" className="h-9 w-auto" />
+                            </div>
+                            <span className="text-[10px] text-muted-foreground font-mono">Fitness Equipment & Gyms</span>
+                        </GlassCard>
+
+                        <GlassCard className="p-5 flex flex-col items-center justify-between text-center gap-3">
+                            <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Dark App Icon</div>
+                            <div className="py-2 flex items-center justify-center min-h-[60px]">
+                                <BrandLogo variant="app_icon_dark" size="md" className="h-11 w-auto rounded-xl shadow-md" />
+                            </div>
+                            <span className="text-[10px] text-muted-foreground font-mono">iOS & Android PWA</span>
+                        </GlassCard>
+
+                        <GlassCard className="p-5 flex flex-col items-center justify-between text-center gap-3">
+                            <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Red App Icon</div>
+                            <div className="py-2 flex items-center justify-center min-h-[60px]">
+                                <BrandLogo variant="app_icon_red" size="md" className="h-11 w-auto rounded-xl shadow-md" />
+                            </div>
+                            <span className="text-[10px] text-muted-foreground font-mono">Special Athlete Edition</span>
+                        </GlassCard>
+                    </div>
+                </section>
 
                 {/* Section 1: KPI Widgets with Glass Effect */}
                 <section className="space-y-4">

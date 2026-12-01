@@ -3,6 +3,8 @@ import { Head, Link } from '@inertiajs/react';
 import { GlassCard } from '@/components/ui/glass-card';
 import { SquircleButton } from '@/components/ui/squircle-button';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
+import { BrandLogo } from '@/components/brand-logo';
+import { PageTransition } from '@/components/ui/animated';
 import { CheckCircle2, Clock, Globe, Shield, Building2, ArrowRight } from 'lucide-react';
 
 interface Props {
@@ -19,19 +21,17 @@ export default function RegisterGymSuccess({ gym }: Props) {
     const slug = gym?.slug || 'your-gym';
 
     return (
-        <div className="min-h-screen bg-background text-foreground antialiased selection:bg-amber-500 selection:text-slate-950 flex flex-col justify-between p-4 sm:p-6 lg:p-8">
+        <PageTransition className="min-h-screen bg-background text-foreground antialiased selection:bg-amber-500 selection:text-slate-950 flex flex-col justify-between p-4 sm:p-6 lg:p-8">
             <Head title="Application Submitted — FitForge SaaS" />
 
             <header className="max-w-5xl mx-auto w-full flex items-center justify-between py-4">
                 <Link href="/" className="flex items-center gap-2.5">
-                    <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-amber-500 via-indigo-600 to-sky-400 p-[1px] shadow-lg shadow-indigo-500/20">
-                        <div className="w-full h-full bg-slate-950/90 rounded-[15px] flex items-center justify-center">
-                            <Building2 className="w-5 h-5 text-amber-400" />
-                        </div>
-                    </div>
-                    <span className="font-bold text-xl tracking-tight bg-gradient-to-r from-slate-100 via-slate-200 to-slate-400 bg-clip-text text-transparent">
-                        FitForge <span className="text-amber-400 font-black">SaaS</span>
-                    </span>
+                    <BrandLogo
+                        variant="primary"
+                        size="md"
+                        className="h-8 sm:h-9 w-auto"
+                        priority
+                    />
                 </Link>
                 <ThemeToggle />
             </header>
@@ -97,6 +97,6 @@ export default function RegisterGymSuccess({ gym }: Props) {
             <footer className="max-w-5xl mx-auto w-full text-center py-4 text-xs text-muted-foreground">
                 FitForge SaaS Platform &copy; {new Date().getFullYear()}
             </footer>
-        </div>
+        </PageTransition>
     );
 }

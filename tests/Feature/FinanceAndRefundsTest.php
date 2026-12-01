@@ -281,7 +281,7 @@ test('enrollment with partial deposit meeting threshold creates active pass and 
     $newMember = User::where('email', 'arun@example.com')->first();
     expect($newMember)->not->toBeNull();
 
-    $booking = Booking::where('user_id', $newMember->id)->first();
+    $booking = $newMember->bookings()->first();
     expect($booking->status)->toBe('active')
         ->and((float) $booking->paid_amount)->toBe(6000.00)
         ->and((float) $booking->balance_due)->toBe(4000.00)
@@ -334,7 +334,7 @@ test('enrollment with fixed amount threshold policy functions correctly', functi
 
     $response->assertRedirect();
 
-    $booking = Booking::whereHas('user', fn ($q) => $q->where('email', 'deepak@example.com'))->first();
+    $booking = Booking::forTenant($this->gym->id)->whereHas('user', fn ($q) => $q->where('email', 'deepak@example.com'))->first();
     expect($booking->status)->toBe('active')
         ->and((float) $booking->paid_amount)->toBe(2000.00)
         ->and((float) $booking->balance_due)->toBe(8000.00);
@@ -452,10 +452,10 @@ test('owner can assign refund case to manager and assigned manager gains case ac
     $refund->refresh();
     expect($refund->assigned_to_user_id)->toBe($this->manager->id);
 
-    // Step 2: Assigned Manager Suresh CAN now inspect receipt for this booking
+    // Step 2: Assigned Manager Suresh CANNOT inspect general receipt for this booking under Option A (HTTP 403)
     $this->actingAs($this->manager)
         ->getJson("/receipt/{$booking->id}")
-        ->assertStatus(200);
+        ->assertStatus(403);
 
     // Step 3: Unassigned Manager Vikram CANNOT inspect receipt (HTTP 403)
     $this->actingAs($this->otherManager)

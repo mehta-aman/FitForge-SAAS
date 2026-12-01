@@ -27,31 +27,31 @@ export function DataTable({
     className,
 }: DataTableProps) {
     return (
-        <div className={cn('overflow-hidden rounded-[18px] border border-border/80 bg-card/60 backdrop-blur-md', className)}>
-            <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm text-foreground">
-                    <thead className="border-b border-border/60 bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground font-semibold">
+        <div className={cn('overflow-hidden rounded-[12px] border border-border bg-card shadow-xs', className)}>
+            <div className="overflow-x-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand-red/30" tabIndex={0} role="region" aria-label="Data table">
+                <table className="w-full text-left text-xs sm:text-sm text-foreground" aria-busy={isLoading}>
+                    <thead className="border-b border-border bg-muted/40 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                         <tr>
                             {headers.map((header, index) => (
-                                <th key={index} scope="col" className="px-5 py-3.5 whitespace-nowrap">
+                                <th key={index} scope="col" className="px-3.5 sm:px-4 py-3 whitespace-nowrap">
                                     {header}
                                 </th>
                             ))}
                         </tr>
                     </thead>
-                    <tbody className="divide-y divide-border/40">
+                    <tbody className="divide-y divide-border">
                         {isLoading ? (
                             <tr>
-                                <td colSpan={headers.length} className="py-12 text-center text-muted-foreground">
+                                <td colSpan={headers.length} className="py-10 text-center text-muted-foreground">
                                     <div className="flex items-center justify-center gap-2">
-                                        <Loader2 className="h-5 w-5 animate-spin text-amber-500" />
-                                        <span>Loading records...</span>
+                                        <Loader2 className="h-5 w-5 animate-spin text-brand-red shrink-0" aria-hidden="true" />
+                                        <span className="text-xs sm:text-sm">Loading records...</span>
                                     </div>
                                 </td>
                             </tr>
                         ) : isEmpty ? (
                             <tr>
-                                <td colSpan={headers.length} className="py-10 text-center text-muted-foreground text-xs">
+                                <td colSpan={headers.length} className="py-10 text-center text-muted-foreground text-xs sm:text-sm">
                                     {emptyMessage}
                                 </td>
                             </tr>
@@ -63,28 +63,32 @@ export function DataTable({
             </div>
 
             {pagination && pagination.totalPages > 1 && (
-                <div className="flex items-center justify-between border-t border-border/60 px-5 py-3 text-xs text-muted-foreground bg-muted/20">
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-border px-4 py-3 text-xs text-muted-foreground bg-muted/20">
                     <div>
-                        Page {pagination.currentPage} of {pagination.totalPages}
+                        Page <span className="font-mono font-medium text-foreground">{pagination.currentPage}</span> of <span className="font-mono font-medium text-foreground">{pagination.totalPages}</span>
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-2">
                         <SquircleButton
-                            variant="ghost"
+                            variant="outline"
                             size="sm"
+                            icon={ChevronLeft}
                             disabled={pagination.currentPage <= 1}
                             onClick={() => pagination.onPageChange(pagination.currentPage - 1)}
-                            icon={ChevronLeft}
+                            className="h-8 px-2.5 text-xs min-h-[36px]"
+                            aria-label="Previous page"
                         >
                             Previous
                         </SquircleButton>
                         <SquircleButton
-                            variant="ghost"
+                            variant="outline"
                             size="sm"
                             disabled={pagination.currentPage >= pagination.totalPages}
                             onClick={() => pagination.onPageChange(pagination.currentPage + 1)}
-                            icon={ChevronRight}
+                            className="h-8 px-2.5 text-xs min-h-[36px]"
+                            aria-label="Next page"
                         >
-                            Next
+                            <span>Next</span>
+                            <ChevronRight className="h-4 w-4" aria-hidden="true" />
                         </SquircleButton>
                     </div>
                 </div>

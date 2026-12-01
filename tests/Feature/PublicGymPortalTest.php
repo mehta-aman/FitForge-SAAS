@@ -113,3 +113,20 @@ test('invalid gym slug returns 404', function () {
     $response = $this->get('/gym/non-existent-gym-slug');
     $response->assertStatus(404);
 });
+
+test('public gym portal shares primary logo, secondary logo, and favicon urls', function () {
+    $this->gym->update([
+        'logo_url' => '/storage/gyms/test/logo.png',
+        'secondary_logo_url' => '/storage/gyms/test/secondary.png',
+        'favicon_url' => '/storage/gyms/test/favicon.ico',
+    ]);
+
+    $response = $this->get("/gym/{$this->gym->slug}");
+    $response->assertStatus(200);
+    $response->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+        ->component('gym/portal')
+        ->where('gym.logo_url', '/storage/gyms/test/logo.png')
+        ->where('gym.secondary_logo_url', '/storage/gyms/test/secondary.png')
+        ->where('gym.favicon_url', '/storage/gyms/test/favicon.ico')
+    );
+});

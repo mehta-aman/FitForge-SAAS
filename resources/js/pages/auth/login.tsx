@@ -1,8 +1,11 @@
 import React, { useState, useMemo } from 'react';
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { GlassCard } from '@/components/ui/glass-card';
 import { SquircleButton } from '@/components/ui/squircle-button';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
+import { BrandLogo } from '@/components/brand-logo';
+import { GymLogo, useGymFavicon } from '@/components/gym-logo';
+import { PageTransition } from '@/components/ui/animated';
 import InputError from '@/components/input-error';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
@@ -36,6 +39,8 @@ interface Props {
 }
 
 export default function Login({ status, canResetPassword = true }: Props) {
+    const { tenant } = usePage().props as any;
+    useGymFavicon(tenant?.favicon_url);
     const [showPassword, setShowPassword] = useState(false);
 
     const { data, setData, post, processing, errors, reset } = useForm({
@@ -118,8 +123,8 @@ export default function Login({ status, canResetPassword = true }: Props) {
     };
 
     return (
-        <div className="min-h-screen bg-background text-foreground antialiased selection:bg-amber-500 selection:text-slate-950 flex flex-col justify-between relative overflow-hidden">
-            <Head title="Sign In — FitForge Unified Universal Portal" />
+        <PageTransition className="min-h-screen bg-background text-foreground antialiased selection:bg-amber-500 selection:text-slate-950 flex flex-col justify-between relative overflow-hidden">
+            <Head title={tenant ? `${tenant.name} — Member & Staff Portal` : "Sign In — FitForge Unified Universal Portal"} />
 
             {/* Ambient Background Glow Orbs */}
             <div className="pointer-events-none absolute -top-40 left-1/2 -translate-x-1/2 h-[500px] w-[500px] rounded-full bg-amber-500/10 blur-[130px]" />
@@ -128,16 +133,33 @@ export default function Login({ status, canResetPassword = true }: Props) {
             {/* Top Navigation Bar */}
             <header className="w-full border-b border-border/80 bg-background/80 backdrop-blur-xl px-4 sm:px-6 lg:px-8 py-3.5 flex items-center justify-between sticky top-0 z-30">
                 <Link href="/" className="flex items-center gap-2.5 group">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-[14px] bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950 shadow-md font-black tracking-tighter text-lg transition-transform group-hover:scale-105">
-                        FF
-                    </div>
+                    {tenant ? (
+                        <GymLogo
+                            gym={tenant}
+                            size="md"
+                            rounded="xl"
+                            className="shadow-md transition-transform group-hover:scale-105"
+                            fallback={
+                                <div className="flex h-10 w-10 items-center justify-center rounded-[14px] bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950 shadow-md font-black tracking-tighter text-lg transition-transform group-hover:scale-105">
+                                    {tenant.name.substring(0, 2).toUpperCase()}
+                                </div>
+                            }
+                        />
+                    ) : (
+                        <BrandLogo
+                            variant="symbol"
+                            size="sm"
+                            className="h-8 w-auto shrink-0 transition-transform group-hover:scale-105"
+                            priority
+                        />
+                    )}
                     <div className="flex flex-col">
                         <span className="text-base font-extrabold tracking-tight text-foreground font-mono">
-                            FITFORGE
+                            {tenant ? tenant.name : 'FITFORGE'}
                         </span>
                         <span className="text-[10px] uppercase font-bold tracking-wider text-amber-600 dark:text-amber-400 flex items-center gap-1">
                             <Building2 className="h-2.5 w-2.5" />
-                            FitForge Elite Gym
+                            {tenant ? `${tenant.slug}.fitforge.com` : 'FitForge Universal Platform'}
                         </span>
                     </div>
                 </Link>
@@ -145,9 +167,9 @@ export default function Login({ status, canResetPassword = true }: Props) {
                 <div className="flex items-center gap-3">
                     <Link
                         href="/kiosk"
-                        className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-[12px] bg-white/5 hover:bg-white/10 border border-border/60 text-xs font-semibold text-muted-foreground hover:text-foreground transition-all"
+                        className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] bg-muted/40 hover:bg-muted border border-border text-xs font-semibold text-muted-foreground hover:text-foreground transition-all"
                     >
-                        <QrCode className="h-3.5 w-3.5 text-amber-500" />
+                        <QrCode className="h-3.5 w-3.5 text-brand-gold" />
                         <span>Reception Kiosk</span>
                     </Link>
 
@@ -159,27 +181,45 @@ export default function Login({ status, canResetPassword = true }: Props) {
             <main className="flex-1 flex items-center justify-center p-4 sm:p-6 lg:p-8 z-10">
                 <div className="w-full max-w-lg space-y-6">
                     {/* Header Branding */}
-                    <div className="text-center space-y-2">
-                        <div className="inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3.5 py-1 text-xs font-semibold text-amber-600 dark:text-amber-400">
-                            <Sparkles className="h-3.5 w-3.5" />
-                            <span>Unified Role-Adaptive Authentication</span>
+                    <div className="text-center space-y-3 flex flex-col items-center">
+                        {tenant?.logo_url || tenant?.secondary_logo_url ? (
+                            <GymLogo
+                                gym={tenant}
+                                variant={tenant.secondary_logo_url ? 'secondary' : 'primary'}
+                                size="xl"
+                                rounded="2xl"
+                                className="mx-auto mb-1 shadow-xl"
+                            />
+                        ) : (
+                            <BrandLogo
+                                variant="stacked"
+                                size="lg"
+                                className="h-14 sm:h-16 w-auto mx-auto mb-1"
+                                priority
+                            />
+                        )}
+                        <div className="badge-athletic badge-athletic-gold mx-auto">
+                            <Sparkles className="h-3.5 w-3.5 text-brand-gold" />
+                            <span>{tenant ? `${tenant.name} Athletic System` : 'Unified Role-Adaptive Authentication'}</span>
                         </div>
-                        <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-foreground font-mono">
-                            SIGN IN TO FITFORGE
+                        <h1 className="type-h1">
+                            {tenant ? `SIGN IN TO ${tenant.name.toUpperCase()}` : 'SIGN IN TO FITFORGE'}
                         </h1>
-                        <p className="text-xs sm:text-sm text-muted-foreground max-w-md mx-auto">
-                            Universal dual-login automatically detects whether you are an Athlete Member, Staff Trainer, Operations Manager, Gym Owner, or Super-Admin.
+                        <p className="type-body max-w-md mx-auto">
+                            {tenant
+                                ? `Access your ${tenant.name} athlete pass, live workouts, attendance check-ins, or staff control center.`
+                                : 'Universal dual-login automatically detects whether you are an Athlete Member, Staff Trainer, Operations Manager, Gym Owner, or Super-Admin.'}
                         </p>
                     </div>
 
                     {/* Quick Test Persona Selector */}
-                    <GlassCard radius="md" className="p-3.5 border-border/80 bg-muted/30">
+                    <GlassCard radius="md" className="p-3.5 border-border bg-muted/20">
                         <div className="flex items-center justify-between mb-2">
-                            <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                                <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                            <span className="type-kicker flex items-center gap-1.5">
+                                <Sparkles className="h-3.5 w-3.5 text-brand-gold" />
                                 1-Click Test Persona Fill:
                             </span>
-                            <span className="text-[10px] text-muted-foreground font-mono">
+                            <span className="type-caption font-mono">
                                 Pass: password
                             </span>
                         </div>
@@ -197,10 +237,10 @@ export default function Login({ status, canResetPassword = true }: Props) {
                                         key={p.role}
                                         type="button"
                                         onClick={() => setQuickPersona(p.email)}
-                                        className={`px-2 py-1.5 rounded-[10px] text-xs font-semibold text-center transition-all ${
+                                        className={`px-2 py-1.5 rounded-[6px] text-xs font-semibold text-center transition-all ${
                                             isCurrent
-                                                ? 'bg-amber-500 text-slate-950 font-bold shadow-md shadow-amber-500/20'
-                                                : 'bg-background/80 hover:bg-background border border-border/60 text-muted-foreground hover:text-foreground'
+                                                ? 'bg-brand-gold text-slate-950 font-bold shadow-xs'
+                                                : 'bg-card hover:bg-muted border border-border text-muted-foreground hover:text-foreground'
                                         }`}
                                     >
                                         {p.label}
@@ -214,9 +254,9 @@ export default function Login({ status, canResetPassword = true }: Props) {
                     <GlassCard radius="lg" glow="gold" className="p-6 sm:p-8 space-y-6">
                         {/* Dynamic Real-time Role Detector Indicator */}
                         {detectedRole ? (
-                            <div className={`p-3.5 rounded-[14px] border ${detectedRole.badgeColor} flex items-center gap-3 animate-in fade-in zoom-in-95 duration-200`}>
-                                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-background/60 shadow-sm">
-                                    <detectedRole.icon className="h-5 w-5" />
+                            <div className={`p-3.5 rounded-[8px] border ${detectedRole.badgeColor} flex items-center gap-3 animate-in fade-in zoom-in-95 duration-200`}>
+                                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] bg-background/60 shadow-xs">
+                                    <detectedRole.icon className="h-4 w-4" />
                                 </div>
                                 <div className="flex-1 min-w-0">
                                     <div className="text-xs font-black uppercase tracking-wider flex items-center gap-1.5">
@@ -411,6 +451,6 @@ export default function Login({ status, canResetPassword = true }: Props) {
                     <Link href="/" className="hover:text-foreground">Gym Home</Link>
                 </div>
             </footer>
-        </div>
+        </PageTransition>
     );
 }

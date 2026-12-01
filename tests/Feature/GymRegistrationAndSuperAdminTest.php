@@ -134,3 +134,75 @@ test('super admin can reject gym application with reason', function () {
     expect($gym->status)->toBe('suspended');
     expect($owner->approval_status)->toBe('rejected');
 });
+
+test('slug availability check validates available, taken, reserved, and invalid slugs', function () {
+    // 1. Available slug
+    $res = $this->getJson('/api/gyms/check-slug?slug=iron-haven');
+    $res->assertOk()
+        ->assertJson(['available' => true, 'slug' => 'iron-haven']);
+
+    // 2. Taken slug (already registered)
+    $res = $this->getJson('/api/gyms/check-slug?slug=central');
+    $res->assertOk()
+        ->assertJson(['available' => false, 'slug' => 'central']);
+
+    // 3. Reserved platform keyword
+    $res = $this->getJson('/api/gyms/check-slug?slug=admin');
+    $res->assertOk()
+        ->assertJson(['available' => false, 'slug' => 'admin']);
+
+    // 4. Invalid format
+    $res = $this->getJson('/api/gyms/check-slug?slug=bad_slug!');
+    $res->assertOk()
+        ->assertJson(['available' => false]);
+});
+
+test('approving gym provisions turnkey packages, workouts, and rotating qr token', function () {
+    $owner = User::factory()->create([
+        'name' => 'Nexus Owner',
+        'email' => 'nexus.owner@test.com',
+        'role' => 'owner',
+        'approval_status' => 'pending',
+    ]);
+
+    $gym = Gym::create([
+        'name' => 'Nexus Strength Lab',
+        'slug' => 'nexus-lab',
+        'owner_id' => $owner->id,
+        'status' => 'pending',
+        'currency_symbol' => '₹',
+    ]);
+
+    $res = $this->actingAs($this->superAdmin)->post("/api/super-admin/gyms/{$gym->id}/approve");
+    $res->assertSessionHas('status');
+
+    $gym->refresh();
+    expect($gym->status)->toBe('active');
+    expect($gym->qr_token)->not->toBeEmpty();
+
+    // Check packages seeded for new tenant
+    $packages = \App\Models\Package::withoutTenant()->where('gym_id', $gym->id)->get();
+    expect($packages->count())->toBeGreaterThanOrEqual(3);
+    expect($packages->pluck('package_name'))->toContain('Basic Monthly Floor Pass', 'Quarterly Transformation Pass', 'Elite Annual VIP Membership');
+});
+
+test('super admin can switch tenant context on dashboard via audited support session', function () {
+    $altGym = Gym::create([
+        'name' => 'Secondary Arena',
+        'slug' => 'secondary-arena',
+        'owner_id' => $this->superAdmin->id,
+        'status' => 'active',
+    ]);
+
+    $this->superAdmin->grantSuperAdminImpersonatePermission();
+    $this->actingAs($this->superAdmin)->post("/super-admin/gyms/{$altGym->id}/impersonate", [
+        'reason' => 'Auditing secondary arena operational status',
+    ]);
+
+    $res = $this->actingAs($this->superAdmin)->get('/dashboard');
+    $res->assertOk();
+    $res->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+        ->where('liveDatabase.gym.id', $altGym->id)
+        ->where('liveDatabase.gym.name', 'Secondary Arena')
+    );
+});

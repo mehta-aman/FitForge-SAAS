@@ -48,22 +48,22 @@ class Booking extends Model
 
     public function package(): BelongsTo
     {
-        return $this->belongsTo(Package::class, 'package_id');
+        return $this->belongsTo(Package::class, 'package_id')->withoutGlobalScope('tenant');
     }
 
     public function payments(): HasMany
     {
-        return $this->hasMany(Payment::class, 'booking_id');
+        return $this->hasMany(Payment::class, 'booking_id')->withoutGlobalScope('tenant');
     }
 
     public function freezes(): HasMany
     {
-        return $this->hasMany(MembershipFreeze::class, 'booking_id');
+        return $this->hasMany(MembershipFreeze::class, 'booking_id')->withoutGlobalScope('tenant');
     }
 
     public function refundRequests(): HasMany
     {
-        return $this->hasMany(RefundRequest::class, 'booking_id');
+        return $this->hasMany(RefundRequest::class, 'booking_id')->withoutGlobalScope('tenant');
     }
 
     public function scopeActive(Builder $query): Builder

@@ -10,6 +10,7 @@ use App\Models\Package;
 use App\Models\User;
 use App\Services\AccessEligibilityService;
 use App\Services\PaymentLedgerService;
+use App\Services\PlatformAuditService;
 use App\Services\TenantContext;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -17,6 +18,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -91,6 +93,8 @@ class PublicGymPortalController extends Controller
                 'brand_color' => $gym->brand_color ?? '#6366f1',
                 'currency_symbol' => $gym->currency_symbol ?? '₹',
                 'logo_url' => $gym->logo_url,
+                'secondary_logo_url' => $gym->secondary_logo_url,
+                'favicon_url' => $gym->favicon_url,
                 'address' => $gym->address ?? 'Main Athletic Facility',
                 'phone' => $gym->phone ?? '+91 11 4455 6677',
                 'email' => $gym->email ?? "hello@{$gym->slug}.fitforge.app",
@@ -111,10 +115,11 @@ class PublicGymPortalController extends Controller
     public function join(Request $request, string $slug)
     {
         $gym = Gym::where('slug', $slug)->firstOrFail();
+        $this->tenantContext->setTenant($gym);
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
-            'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
+            'email' => ['required', 'string', 'email', 'max:255'],
             'password' => ['required', 'confirmed', Password::default()],
             'phone' => ['nullable', 'string', 'max:30'],
             'gender' => ['nullable', 'string', 'max:20'],
@@ -124,12 +129,16 @@ class PublicGymPortalController extends Controller
             'payment_method' => ['required', 'string', 'in:Cash,Card,UPI,Online'],
         ]);
 
+        $normalizedEmail = strtolower(trim((string) $validated['email']));
+
         $package = Package::withoutTenant()->where('gym_id', $gym->id)->findOrFail($validated['package_id']);
         $totalAmount = (float) $package->price;
         $initialDeposit = round((float) $validated['initial_deposit'], 2);
 
         if ($initialDeposit > $totalAmount) {
-            return back()->withErrors(['initial_deposit' => 'Initial deposit cannot exceed package price.']);
+            throw ValidationException::withMessages([
+                'initial_deposit' => 'Initial deposit cannot exceed package price.',
+            ]);
         }
 
         $requiredInitial = $this->eligibilityService->calculateRequiredInitialPayment($totalAmount, $gym);
@@ -139,34 +148,86 @@ class PublicGymPortalController extends Controller
         $paymentStatus = ($initialDeposit >= $totalAmount) ? 'full' : (($initialDeposit > 0) ? 'partial' : 'unpaid');
         $balanceDue = max(0.0, round($totalAmount - $initialDeposit, 2));
 
+        // GAP-01: Multi-Facility Global Identity Check
+        $existingUser = User::where('email', $normalizedEmail)->first();
+
+        if ($existingUser) {
+            // Check if user already holds a membership at this specific gym
+            $existingMembership = DB::table('gym_user')
+                ->where('gym_id', $gym->id)
+                ->where('user_id', $existingUser->id)
+                ->first();
+
+            if ($existingMembership) {
+                $message = match ($existingMembership->status) {
+                    'approved' => 'You are already registered at this facility.',
+                    'suspended' => 'Your membership at this facility is currently suspended. Please contact reception.',
+                    'pending' => 'Your membership registration at this facility is already pending review.',
+                    'inactive' => 'Your membership at this facility is inactive. Please contact reception to reactivate.',
+                    default => 'A membership record already exists for this facility.',
+                };
+
+                throw ValidationException::withMessages(['email' => $message]);
+            }
+
+            // Gap B: Existing global identity enrollment requires authentication as that account
+            // An unauthenticated person must never be able to associate an existing account with another gym.
+            // Generic message avoids disclosing whether an account exists to unauthenticated callers.
+            if (!auth()->check() || auth()->user()->id !== $existingUser->id) {
+                throw ValidationException::withMessages([
+                    'email' => 'Unable to complete registration with the provided details. Please check your information or sign in if you already have an account.',
+                ]);
+            }
+
+            // GAP-07: Account-status guard
+            if (($existingUser->status ?? 'active') !== 'active' || ($existingUser->approval_status ?? 'approved') === 'rejected') {
+                throw ValidationException::withMessages([
+                    'email' => "Your account is currently {$existingUser->status}. Please contact platform support.",
+                ]);
+            }
+        }
+
         $user = null;
 
-        DB::transaction(function () use ($validated, $gym, $package, $totalAmount, $initialDeposit, $balanceDue, $passStatus, $paymentStatus, &$user) {
-            // 1. Create User
-            $user = User::create([
-                'gym_id' => $gym->id,
-                'name' => $validated['name'],
-                'email' => strtolower(trim($validated['email'])),
-                'password' => Hash::make($validated['password']),
-                'role' => 'member',
-                'phone' => $validated['phone'] ?? null,
-                'gender' => $validated['gender'] ?? null,
-                'birthdate' => $validated['birthdate'] ?? null,
-                'status' => 'active',
-                'approval_status' => 'approved',
-            ]);
+        DB::transaction(function () use ($validated, $normalizedEmail, $existingUser, $gym, $package, $totalAmount, $initialDeposit, $balanceDue, $passStatus, $paymentStatus, $request, &$user) {
+            if ($existingUser) {
+                $user = $existingUser;
+                if ($user->gym_id === null) {
+                    $user->update(['gym_id' => $gym->id]);
+                }
+            } else {
+                // 1. Create Global User
+                $user = User::create([
+                    'gym_id' => $gym->id,
+                    'name' => $validated['name'],
+                    'email' => $normalizedEmail,
+                    'password' => Hash::make($validated['password']),
+                    'role' => 'member',
+                    'phone' => $validated['phone'] ?? null,
+                    'gender' => $validated['gender'] ?? null,
+                    'birthdate' => $validated['birthdate'] ?? null,
+                    'status' => 'active',
+                    'approval_status' => 'approved',
+                ]);
+            }
 
-            // 2. Create Member Profile with unique tokens
-            $memberCode = 'MEM-' . strtoupper(Str::random(6));
+            // 2. Create Member Profile with unique tokens for this gym (strictly numeric FF-XXXXX member code)
+            $memberCode = MemberProfile::generateUniqueMemberCode($gym->id);
             $qrToken = 'QR-' . strtoupper($gym->slug) . '-' . strtoupper(Str::random(10));
+            $gender = !empty($validated['gender']) ? strtolower(trim((string) $validated['gender'])) : null;
+            if ($gender && !in_array($gender, ['male', 'female', 'other'], true)) {
+                $gender = null;
+            }
 
             MemberProfile::create([
                 'gym_id' => $gym->id,
                 'user_id' => $user->id,
                 'member_code' => $memberCode,
                 'qr_checkin_token' => $qrToken,
-                'emergency_contact_phone' => $validated['phone'] ?? null,
+                'emergency_contact_phone' => $validated['phone'] ?? $user->phone ?? null,
                 'fitness_goals' => 'Strength, conditioning, and physique optimization',
+                'date_of_birth' => $validated['birthdate'] ?? $user->birthdate ?? null,
+                'gender' => $gender,
             ]);
 
             // 3. Assign gym_user pivot
@@ -181,12 +242,14 @@ class PublicGymPortalController extends Controller
             ]);
 
             // 4. Assign Spatie member role for this gym team
-            if (function_exists('setPermissionsTeamId')) {
-                setPermissionsTeamId($gym->id);
-            }
-            $user->assignRole('member');
+            rescue(function () use ($user, $gym) {
+                if (function_exists('setPermissionsTeamId')) {
+                    setPermissionsTeamId($gym->id);
+                }
+                $user->assignRole('member');
+            }, null, false);
 
-            // 5. Create Initial Booking Pass (with balance due = total amount, ready for ledger recording)
+            // 5. Create Initial Booking Pass
             $today = Carbon::today();
             $durationDays = $package->duration_days > 0 ? $package->duration_days : 30;
             $expireDate = (clone $today)->addDays($durationDays);
@@ -206,7 +269,7 @@ class PublicGymPortalController extends Controller
                 'notes' => 'Self-enrolled via public gym portal.',
             ]);
 
-            // 6. Record Initial Deposit Payment if paid > 0 (FinancialService asserts invariant and promotes to active if threshold met)
+            // 6. Record Initial Deposit Payment if paid > 0
             if ($initialDeposit > 0) {
                 $this->ledgerService->recordPayment(
                     $booking,
@@ -218,6 +281,21 @@ class PublicGymPortalController extends Controller
                     $user
                 );
             }
+
+            // 7. Audit Log
+            PlatformAuditService::log(
+                action: 'member.enrolled_portal',
+                gymId: $gym->id,
+                entity: $booking,
+                newValues: [
+                    'user_id' => $user->id,
+                    'is_existing_user' => (bool) $existingUser,
+                    'package_id' => $package->id,
+                    'initial_deposit' => $initialDeposit,
+                ],
+                reason: 'Member self-enrolled via public portal',
+                request: $request
+            );
         });
 
         // Automatically log in the member
@@ -228,5 +306,52 @@ class PublicGymPortalController extends Controller
             : "Welcome to {$gym->name}! Your registration is complete. Please clear remaining dues of {$gym->currency_symbol}{$balanceDue} at reception to activate your pass.";
 
         return redirect()->route('dashboard')->with('status', $statusMsg);
+
+        return redirect()->route('dashboard')->with('status', $statusMsg);
+    }
+
+    /**
+     * Handle trial visit / gym access inquiry from the public portal.
+     */
+    public function requestAccess(Request $request, string $slug)
+    {
+        $gym = Gym::where('slug', $slug)->firstOrFail();
+        $this->tenantContext->setTenant($gym);
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:100'],
+            'email' => ['required', 'email', 'max:255'],
+            'phone' => ['required', 'string', 'max:30'],
+            'preferred_time' => ['nullable', 'string', 'max:50'],
+            'fitness_goal' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        return back()->with('status', "Thank you, {$validated['name']}! Your access pass inquiry has been sent to {$gym->name}. Our front desk will contact you shortly.");
+    }
+
+    /**
+     * Process member self-registration via subdomain context.
+     */
+    public function joinSubdomain(Request $request)
+    {
+        $tenant = $this->tenantContext->getTenant();
+        if (!$tenant) {
+            abort(404, 'Gym tenant not found.');
+        }
+
+        return $this->join($request, $tenant->slug);
+    }
+
+    /**
+     * Handle trial visit / gym access inquiry via subdomain context.
+     */
+    public function requestAccessSubdomain(Request $request)
+    {
+        $tenant = $this->tenantContext->getTenant();
+        if (!$tenant) {
+            abort(404, 'Gym tenant not found.');
+        }
+
+        return $this->requestAccess($request, $tenant->slug);
     }
 }

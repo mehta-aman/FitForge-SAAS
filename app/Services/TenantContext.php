@@ -3,21 +3,44 @@
 namespace App\Services;
 
 use App\Models\Gym;
+use App\Modules\Tenant\Contracts\TenantContextInterface;
 
-class TenantContext
+class TenantContext implements TenantContextInterface
 {
     private ?Gym $tenant = null;
+    private bool $isDomainContext = false;
+    private bool $bypassTenantScope = false;
 
     /**
      * Set the active tenant gym and synchronize Spatie team context.
      */
-    public function setTenant(?Gym $tenant): void
+    public function setTenant(?Gym $tenant, bool $isDomainContext = false): void
     {
         $this->tenant = $tenant;
+        $this->isDomainContext = $isDomainContext;
 
-        if ($tenant && function_exists('setPermissionsTeamId')) {
-            setPermissionsTeamId($tenant->id);
+        if (function_exists('setPermissionsTeamId') && app()->bound(\Spatie\Permission\PermissionRegistrar::class)) {
+            setPermissionsTeamId($tenant?->id);
+            app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
         }
+
+        $this->flushAuthUserPermissionsCache();
+    }
+
+    /**
+     * Determine if tenant was resolved via subdomain or custom domain.
+     */
+    public function isDomainContext(): bool
+    {
+        return $this->isDomainContext;
+    }
+
+    /**
+     * Set whether this context originated from a domain/subdomain route.
+     */
+    public function setIsDomainContext(bool $isDomainContext): void
+    {
+        $this->isDomainContext = $isDomainContext;
     }
 
     /**
@@ -93,14 +116,88 @@ class TenantContext
     }
 
     /**
-     * Reset the tenant context back to global platform scope.
+     * Execute a callback within an explicit tenant context and restore previous context upon completion or exception.
+     */
+    public function runInTenantContext(Gym $tenant, callable $callback): mixed
+    {
+        $previousTenant = $this->tenant;
+        $previousDomainContext = $this->isDomainContext;
+
+        try {
+            $this->setTenant($tenant);
+            return $callback($tenant);
+        } finally {
+            $this->setTenant($previousTenant, $previousDomainContext);
+        }
+    }
+
+    /**
+     * Execute a callback with tenant context cleared and restore previous context upon completion or exception.
+     */
+    public function runWithoutTenant(callable $callback): mixed
+    {
+        $previousTenant = $this->tenant;
+        $previousDomainContext = $this->isDomainContext;
+        $previousBypass = $this->bypassTenantScope;
+
+        try {
+            $this->reset();
+            $this->bypassTenantScope = true;
+            return $callback();
+        } finally {
+            $this->bypassTenantScope = $previousBypass;
+            $this->setTenant($previousTenant, $previousDomainContext);
+        }
+    }
+
+    /**
+     * Check if the tenant query scope is currently explicitly bypassed.
+     */
+    public function isBypassingTenantScope(): bool
+    {
+        return $this->bypassTenantScope;
+    }
+
+    /**
+     * Set explicit tenant scope bypass flag (used by internal platform workers/migrations).
+     */
+    public function setBypassTenantScope(bool $bypass): void
+    {
+        $this->bypassTenantScope = $bypass;
+    }
+
+    /**
+     * Reset the tenant context back to global platform scope and purge Spatie team context.
      */
     public function reset(): void
     {
         $this->tenant = null;
+        $this->isDomainContext = false;
+        $this->bypassTenantScope = false;
 
-        if (function_exists('setPermissionsTeamId')) {
+        if (function_exists('setPermissionsTeamId') && app()->bound(\Spatie\Permission\PermissionRegistrar::class)) {
             setPermissionsTeamId(null);
+            app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
+        }
+
+        $this->flushAuthUserPermissionsCache();
+    }
+
+    /**
+     * Flush cached in-memory roles and permissions from authenticated user model.
+     */
+    protected function flushAuthUserPermissionsCache(): void
+    {
+        if (function_exists('auth') && app()->bound('auth') && auth()->check()) {
+            $user = auth()->user();
+            if ($user) {
+                if (method_exists($user, 'syncSpatieTeamContext')) {
+                    $user->syncSpatieTeamContext();
+                } else {
+                    $user->unsetRelation('roles');
+                    $user->unsetRelation('permissions');
+                }
+            }
         }
     }
 }

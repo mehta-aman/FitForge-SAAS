@@ -338,7 +338,7 @@ test('refund workflow: manager requests refund and owner executes adjustment', f
         'status' => 'pending',
     ]);
 
-    $refundRequest = RefundRequest::where('booking_id', $booking->id)->first();
+    $refundRequest = RefundRequest::withoutTenant()->where('booking_id', $booking->id)->first();
 
     // Step 2: Manager tries to approve refund -> 403 Forbidden under Option A
     $unauthResponse = $this->actingAs($this->manager)
@@ -389,7 +389,7 @@ test('lost and found: staff can log item and mark as claimed', function () {
 
     $storeResponse->assertRedirect();
 
-    $item = LostAndFound::where('item_name', 'Nike Hydro Flask 1L')->first();
+    $item = LostAndFound::withoutTenant()->where('item_name', 'Nike Hydro Flask 1L')->first();
     expect($item)->not->toBeNull()
         ->and($item->status)->toBe('found');
 
@@ -434,7 +434,7 @@ test('member body measurements ledger: records biometrics and updates member pro
     expect($this->memberProfile->weight)->toBe('78.5 kg')
         ->and($this->memberProfile->height)->toBe('176 cm');
 
-    $measurement = Measurement::where('user_id', $this->member->id)->first();
+    $measurement = Measurement::withoutTenant()->where('user_id', $this->member->id)->first();
 
     // Member can delete their own measurement
     $deleteResponse = $this->actingAs($this->member)

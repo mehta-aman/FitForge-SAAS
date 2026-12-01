@@ -9,6 +9,8 @@ use App\Models\MembershipFreeze;
 use App\Models\Package;
 use App\Models\Payment;
 use App\Models\User;
+use App\Modules\Finance\Contracts\ReceiptNumberGeneratorInterface;
+use App\Modules\Membership\Contracts\MembershipLifecycleServiceInterface;
 use App\Modules\Membership\Exceptions\InitialPaymentThresholdException;
 use App\Modules\Membership\Exceptions\MembershipAlreadyFrozenException;
 use App\Modules\Membership\Exceptions\MembershipLifecycleException;
@@ -17,7 +19,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
-class MembershipLifecycleService
+class MembershipLifecycleService implements MembershipLifecycleServiceInterface
 {
     /**
      * Renew a membership pass.
@@ -30,10 +32,17 @@ class MembershipLifecycleService
         ?User $actor = null,
         ?Gym $gym = null
     ): Booking {
-        $gym = $gym ?? $package->gym ?? Gym::first();
+        $tenantContext = app(\App\Services\TenantContext::class);
+        $gym = $gym ?? ($tenantContext->hasTenant() ? $tenantContext->getTenant() : null) ?? $package->gym;
 
         if (!$gym) {
             throw new MembershipLifecycleException('No valid gym tenant context found for membership renewal.');
+        }
+
+        if (!$tenantContext->hasTenant()) {
+            $tenantContext->setTenant($gym);
+        } elseif ((int) $tenantContext->getTenantId() !== (int) $gym->id) {
+            throw new MembershipLifecycleException("Cross-tenant renewal denied: package belongs to Gym #{$gym->id}, but active tenant is Gym #{$tenantContext->getTenantId()}.");
         }
 
         return DB::transaction(function () use ($user, $package, $paymentData, $actor, $gym) {
@@ -91,7 +100,8 @@ class MembershipLifecycleService
 
             // Record initial payment ledger entry if funds received
             if ($paidAmount > 0.0) {
-                $receiptNo = 'REC-' . strtoupper(Str::random(8));
+                $receiptGenerator = app(ReceiptNumberGeneratorInterface::class);
+                $receiptNo = $receiptGenerator->generate($gym);
                 Payment::create([
                     'gym_id' => $gym->id,
                     'booking_id' => $booking->id,
@@ -139,6 +149,21 @@ class MembershipLifecycleService
         array $freezeData = [],
         ?User $actor = null
     ): MembershipFreeze {
+        $tenantContext = app(\App\Services\TenantContext::class);
+        if (!$tenantContext->hasTenant()) {
+            if (!empty($booking->gym_id)) {
+                $gym = Gym::find($booking->gym_id);
+                if ($gym) {
+                    $tenantContext->setTenant($gym);
+                } else {
+                    throw new \App\Exceptions\MissingTenantContextException("Target gym #{$booking->gym_id} does not exist.");
+                }
+            } else {
+                throw new \App\Exceptions\MissingTenantContextException("Cannot freeze membership without an active tenant context.");
+            }
+        } elseif (!empty($booking->gym_id) && (int) $tenantContext->getTenantId() !== (int) $booking->gym_id) {
+            throw new MembershipLifecycleException("Cross-tenant membership freeze denied: booking belongs to Gym #{$booking->gym_id}, but active tenant is Gym #{$tenantContext->getTenantId()}.");
+        }
         if ($booking->status === 'frozen') {
             throw new MembershipAlreadyFrozenException("Booking #{$booking->booking_number} is already frozen.");
         }
@@ -222,6 +247,22 @@ class MembershipLifecycleService
         ?User $actor = null,
         ?string $resumptionReason = null
     ): array {
+        $tenantContext = app(\App\Services\TenantContext::class);
+        if (!$tenantContext->hasTenant()) {
+            $gymId = $target->gym_id ?? null;
+            if ($gymId) {
+                $gym = Gym::find($gymId);
+                if ($gym) {
+                    $tenantContext->setTenant($gym);
+                } else {
+                    throw new \App\Exceptions\MissingTenantContextException("Target gym #{$gymId} does not exist.");
+                }
+            } else {
+                throw new \App\Exceptions\MissingTenantContextException("Cannot unfreeze membership without an active tenant context.");
+            }
+        } elseif (!empty($target->gym_id) && (int) $tenantContext->getTenantId() !== (int) $target->gym_id) {
+            throw new MembershipLifecycleException("Cross-tenant membership unfreeze denied: target belongs to Gym #{$target->gym_id}, but active tenant is Gym #{$tenantContext->getTenantId()}.");
+        }
         return DB::transaction(function () use ($target, $actor, $resumptionReason) {
             if ($target instanceof Booking) {
                 $booking = Booking::where('id', $target->id)->lockForUpdate()->firstOrFail();
@@ -246,6 +287,13 @@ class MembershipLifecycleService
                 }
 
                 $booking = Booking::where('id', $freeze->booking_id)->lockForUpdate()->firstOrFail();
+                if ($booking->status !== 'frozen') {
+                    throw new MembershipNotFrozenException("Booking #{$booking->booking_number} is not currently frozen.");
+                }
+            }
+
+            if ((int) $booking->gym_id !== (int) $freeze->gym_id) {
+                throw new MembershipLifecycleException("Cross-tenant relationship integrity violation between freeze #{$freeze->id} and booking #{$booking->id}.");
             }
 
             // Legacy Rule A Calculation
@@ -320,7 +368,8 @@ class MembershipLifecycleService
      */
     public function evaluatePaymentThreshold(Package $package, float $paidAmount, ?Gym $gym = null): array
     {
-        $gym = $gym ?? $package->gym ?? Gym::first();
+        $tenantContext = app(\App\Services\TenantContext::class);
+        $gym = $gym ?? ($tenantContext->hasTenant() ? $tenantContext->getTenant() : null) ?? $package->gym;
         $price = (float) $package->price;
 
         $settings = $gym?->settings ?? [];
@@ -373,7 +422,22 @@ class MembershipLifecycleService
      */
     public function validateAccessForCheckIn(User $user, ?Gym $gym = null): array
     {
-        $gym = $gym ?? Gym::first();
+        $tenantContext = app(\App\Services\TenantContext::class);
+        $gym = $gym ?? ($tenantContext->hasTenant() ? $tenantContext->getTenant() : null);
+        if (!$gym && !empty($user->gym_id)) {
+            $gym = Gym::find($user->gym_id);
+        }
+        if (!$gym) {
+            return [
+                'eligible' => false,
+                'code' => 'NO_TENANT_CONTEXT',
+                'message' => 'No active facility tenant context resolved.',
+                'booking' => null,
+            ];
+        }
+        if (!$tenantContext->hasTenant()) {
+            $tenantContext->setTenant($gym);
+        }
         $today = Carbon::today()->toDateString();
 
         // 1. Check for any active pass
@@ -473,15 +537,23 @@ class MembershipLifecycleService
     public function processExpiredFreezes(?Gym $gym = null): array
     {
         $today = Carbon::today()->toDateString();
-        $query = MembershipFreeze::where('status', 'active')
-            ->whereNull('resumed_at')
-            ->whereDate('end_date', '<=', $today);
+        $tenantContext = app(\App\Services\TenantContext::class);
+        $activeGym = $gym ?? ($tenantContext->hasTenant() ? $tenantContext->getTenant() : null);
 
-        if ($gym) {
-            $query->where('gym_id', $gym->id);
+        if (!$activeGym) {
+            throw new \App\Exceptions\MissingTenantContextException('Cannot process expired membership freezes without an active tenant context.');
         }
 
-        $freezes = $query->get();
+        if (!$tenantContext->hasTenant()) {
+            $tenantContext->setTenant($activeGym);
+        }
+
+        $freezes = MembershipFreeze::where('gym_id', $activeGym->id)
+            ->where('status', 'active')
+            ->whereNull('resumed_at')
+            ->whereDate('end_date', '<=', $today)
+            ->get();
+
         $processed = [];
         $failed = [];
 
@@ -518,18 +590,24 @@ class MembershipLifecycleService
     public function processScheduledTransitions(?Gym $gym = null): array
     {
         $today = Carbon::today()->toDateString();
+        $tenantContext = app(\App\Services\TenantContext::class);
+        $activeGym = $gym ?? ($tenantContext->hasTenant() ? $tenantContext->getTenant() : null);
 
-        // 1. Activate scheduled bookings whose start date has arrived
-        $scheduledQuery = Booking::where('status', 'scheduled')
-            ->whereDate('start_date', '<=', $today);
-
-        if ($gym) {
-            $scheduledQuery->where('gym_id', $gym->id);
+        if (!$activeGym) {
+            throw new \App\Exceptions\MissingTenantContextException('Cannot process scheduled membership transitions without an active tenant context.');
         }
 
-        $scheduledBookings = $scheduledQuery->get();
-        $activated = 0;
+        if (!$tenantContext->hasTenant()) {
+            $tenantContext->setTenant($activeGym);
+        }
 
+        // 1. Activate scheduled bookings whose start date has arrived
+        $scheduledBookings = Booking::where('gym_id', $activeGym->id)
+            ->where('status', 'scheduled')
+            ->whereDate('start_date', '<=', $today)
+            ->get();
+
+        $activated = 0;
         foreach ($scheduledBookings as $booking) {
             $booking->update([
                 'status' => 'active',
@@ -539,16 +617,12 @@ class MembershipLifecycleService
         }
 
         // 2. Expire active bookings whose expire date has passed
-        $activeQuery = Booking::where('status', 'active')
-            ->whereDate('expire_date', '<', $today);
+        $expiredBookings = Booking::where('gym_id', $activeGym->id)
+            ->where('status', 'active')
+            ->whereDate('expire_date', '<', $today)
+            ->get();
 
-        if ($gym) {
-            $activeQuery->where('gym_id', $gym->id);
-        }
-
-        $expiredBookings = $activeQuery->get();
         $expired = 0;
-
         foreach ($expiredBookings as $booking) {
             $booking->update([
                 'status' => 'expired',

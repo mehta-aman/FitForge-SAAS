@@ -17,6 +17,7 @@ beforeEach(function () {
     $this->member = User::where('email', 'member@fitforge.com')->first();
     $this->eligibilityService = app(AccessEligibilityService::class);
     $this->ledgerService = app(PaymentLedgerService::class);
+    app(\App\Services\TenantContext::class)->setTenant($this->gym);
 });
 
 test('eligibility returns USER_NOT_FOUND for non-existent user id', function () {

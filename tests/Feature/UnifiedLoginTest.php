@@ -18,7 +18,7 @@ test('unified login screen renders with inertia component', function () {
 test('owner logs in and accesses executive dashboard', function () {
     $owner = User::firstOrCreate(
         ['email' => 'owner@fitforge.com'],
-        ['name' => 'Vikram Malhotra', 'password' => bcrypt('password'), 'email_verified_at' => now()]
+        ['name' => 'Vikram Malhotra', 'role' => 'owner', 'password' => bcrypt('password'), 'email_verified_at' => now()]
     );
 
     $response = $this->post('/login', [
@@ -39,7 +39,7 @@ test('owner logs in and accesses executive dashboard', function () {
 test('manager logs in and accesses manager operations console with option a shield', function () {
     $manager = User::firstOrCreate(
         ['email' => 'manager@fitforge.com'],
-        ['name' => 'Pooja Sharma', 'password' => bcrypt('password'), 'email_verified_at' => now()]
+        ['name' => 'Pooja Sharma', 'role' => 'manager', 'password' => bcrypt('password'), 'email_verified_at' => now()]
     );
 
     $response = $this->post('/login', [
@@ -60,7 +60,7 @@ test('manager logs in and accesses manager operations console with option a shie
 test('trainer logs in and accesses coach hub', function () {
     $trainer = User::firstOrCreate(
         ['email' => 'trainer@fitforge.com'],
-        ['name' => 'Rohan Verma', 'password' => bcrypt('password'), 'email_verified_at' => now()]
+        ['name' => 'Rohan Verma', 'role' => 'trainer', 'password' => bcrypt('password'), 'email_verified_at' => now()]
     );
 
     $response = $this->post('/login', [
@@ -102,7 +102,7 @@ test('member logs in and accesses athlete performance portal', function () {
 test('superadmin logs in and accesses multi-tenant platform console', function () {
     $superadmin = User::firstOrCreate(
         ['email' => 'superadmin@fitforge.com'],
-        ['name' => 'Antigravity SuperAdmin', 'password' => bcrypt('password'), 'email_verified_at' => now()]
+        ['name' => 'Antigravity SuperAdmin', 'role' => 'super_admin', 'password' => bcrypt('password'), 'email_verified_at' => now()]
     );
 
     $response = $this->post('/login', [

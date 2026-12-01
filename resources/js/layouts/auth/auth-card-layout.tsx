@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 import type { PropsWithChildren } from 'react';
-import AppLogoIcon from '@/components/app-logo-icon';
+import { BrandLogo } from '@/components/brand-logo';
+import { PageTransition } from '@/components/ui/animated';
 import {
     Card,
     CardContent,
@@ -20,29 +21,32 @@ export default function AuthCardLayout({
     description?: string;
 }>) {
     return (
-        <div className="flex min-h-svh flex-col items-center justify-center gap-6 bg-muted p-6 md:p-10">
-            <div className="flex w-full max-w-md flex-col gap-6">
+        <div className="flex min-h-svh flex-col items-center justify-center gap-6 bg-muted/30 p-6 md:p-10">
+            <PageTransition className="flex w-full max-w-md flex-col gap-6">
                 <Link
                     href={home()}
-                    className="flex items-center gap-2 self-center font-medium"
+                    className="flex items-center justify-center self-center"
                 >
-                    <div className="flex h-9 w-9 items-center justify-center">
-                        <AppLogoIcon className="size-9 fill-current text-black dark:text-white" />
-                    </div>
+                    <BrandLogo
+                        variant="stacked"
+                        size="lg"
+                        className="h-14 sm:h-16 w-auto"
+                        priority
+                    />
                 </Link>
 
                 <div className="flex flex-col gap-6">
-                    <Card className="rounded-xl">
-                        <CardHeader className="px-10 pt-8 pb-0 text-center">
-                            <CardTitle className="text-xl">{title}</CardTitle>
-                            <CardDescription>{description}</CardDescription>
+                    <Card className="rounded-[20px] border-border/80 shadow-lg">
+                        <CardHeader className="px-8 pt-8 pb-0 text-center">
+                            <CardTitle className="type-h3">{title}</CardTitle>
+                            <CardDescription className="type-body">{description}</CardDescription>
                         </CardHeader>
-                        <CardContent className="px-10 py-8">
+                        <CardContent className="px-8 py-8">
                             {children}
                         </CardContent>
                     </Card>
                 </div>
-            </div>
+            </PageTransition>
         </div>
     );
 }

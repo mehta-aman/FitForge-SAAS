@@ -6,21 +6,23 @@ use App\Models\Booking;
 use App\Models\Payment;
 use App\Models\RefundRequest;
 use App\Models\User;
+use App\Modules\Finance\Contracts\ReceiptServiceInterface;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Barryvdh\DomPDF\PDF as DomPdfInstance;
 use Illuminate\Support\Carbon;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
-class ReceiptService
+class ReceiptService implements ReceiptServiceInterface
 {
     /**
      * Option A Authorization Guard for Financial Receipts & Invoices.
      * Allowed:
-     *   1. Gym Owner or SuperAdmin (scoped to their gym).
-     *   2. Owning Member ($user->id === $booking->user_id).
-     *   3. Assigned Manager: ONLY if assigned to a refund request case for this booking.
+     *   1. SuperAdmin (ONLY under active, audited support session for this facility).
+     *   2. Gym Owner (ONLY for facilities they own and operate).
+     *   3. Owning Member ($user->id === $booking->user_id).
      * Strictly Forbidden:
-     *   - Unassigned Managers (cannot inspect general receipts).
+     *   - Managers (cannot inspect general receipts or download receipt PDFs; refund reviews must use dedicated refund-review endpoints).
+     *   - Cross-gym Owners (cannot inspect receipts of unrelated facilities).
      *   - Other Members (cannot inspect another member's receipt).
      *   - Floor Staff / Trainers.
      */
@@ -30,27 +32,42 @@ class ReceiptService
             abort(401, 'Unauthenticated');
         }
 
-        // 1. Owner / SuperAdmin
-        if (in_array($user->role, ['owner', 'super_admin'], true)) {
-            return;
+        $bookingGymId = (int) $booking->gym_id;
+
+        // 1. Super Admin: Permitted ONLY under an active, unexpired support session for THIS gym
+        if ($user->isSuperAdmin()) {
+            $supportSession = session('support_session');
+            $sessionGymId = $supportSession['gym_id'] ?? session('impersonated_gym_id');
+            $expiresAt = $supportSession['expires_at'] ?? 0;
+            $isSupportActive = $sessionGymId && ($bookingGymId === (int) $sessionGymId) && ($expiresAt === 0 || now()->timestamp <= $expiresAt);
+
+            if ($isSupportActive) {
+                return;
+            }
+
+            abort(403, 'Access Restricted: Super Admin requires an active audited support session for this facility to inspect financial documents.');
         }
 
-        // 2. Owning Member
+        // 2. Owning Member: Allowed ONLY if $user->id === $booking->user_id
         if ($user->id === $booking->user_id) {
             return;
         }
 
-        // 3. Case-Assigned Manager (Option A exception for assigned refund investigation)
-        if ($user->role === 'manager') {
-            $isAssignedToCase = RefundRequest::where('booking_id', $booking->id)
-                ->where('assigned_to_user_id', $user->id)
-                ->exists();
+        // 3. Gym Owner: Allowed ONLY for receipts of gyms they own or administrate as owner
+        if ($user->isOwner()) {
+            $ownsThisGym = ($user->gym_id === $bookingGymId && in_array($user->role, ['owner', 'admin'], true))
+                || $user->ownedGyms()->where('gyms.id', $bookingGymId)->exists()
+                || $user->gyms()->where('gyms.id', $bookingGymId)->wherePivot('role', 'owner')->exists()
+                || \Illuminate\Support\Facades\DB::table('gym_user')->where('gym_id', $bookingGymId)->where('user_id', $user->id)->where('role', 'owner')->exists();
 
-            if ($isAssignedToCase) {
+            if ($ownsThisGym) {
                 return;
             }
+
+            abort(403, 'Access Restricted: Gym owners may only inspect receipts from facilities they own and operate.');
         }
 
+        // All other roles (managers, trainers, unassigned staff, other members) are strictly forbidden under Option A
         abort(403, 'Access Restricted: You do not possess authorization to inspect or download this financial document under Option A security policies.');
     }
 
@@ -83,6 +100,8 @@ class ReceiptService
                 : ($booking->payments->last()?->payment_method ?? 'Cash'),
             'gym' => [
                 'name' => $gym?->name ?? 'FitForge Athletic Club',
+                'logo_url' => $gym?->logo_url,
+                'secondary_logo_url' => $gym?->secondary_logo_url,
                 'legalName' => 'FitForge Fitness Technologies Private Limited',
                 'address' => $gym?->address ?? 'Mangalwad Square, Chittorgarh Road, Rajasthan, India',
                 'phone' => $gym?->phone ?? '+91 9983665673',

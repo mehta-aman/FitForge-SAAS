@@ -23,17 +23,24 @@
         {{-- Inline style to set the HTML background color based on our theme in app.css --}}
         <style>
             html {
-                background-color: oklch(1 0 0);
+                background-color: #F2F2F2;
             }
 
             html.dark {
-                background-color: oklch(0.145 0 0);
+                background-color: #080808;
             }
         </style>
 
-        <link rel="icon" href="/favicon.ico" sizes="any">
+        <meta name="theme-color" content="#080808">
+        <meta name="color-scheme" content="dark light">
+
+        {{-- Favicons & PWA Manifest --}}
         <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-        <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+        <link rel="icon" type="image/png" sizes="32x32" href="/brand/fitforge/favicons/favicon-32.png">
+        <link rel="icon" type="image/png" sizes="16x16" href="/brand/fitforge/favicons/favicon-16.png">
+        <link rel="icon" href="/favicon.ico" sizes="any">
+        <link rel="apple-touch-icon" sizes="180x180" href="/brand/fitforge/favicons/favicon-180.png">
+        <link rel="manifest" href="/site.webmanifest">
 
         @fonts
 

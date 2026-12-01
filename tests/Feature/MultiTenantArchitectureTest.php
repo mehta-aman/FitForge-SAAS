@@ -128,9 +128,9 @@ test('belongs to tenant trait automatically scopes queries when tenant context i
         'duration_days' => 30,
     ]);
 
-    // Without tenant context, all packages are visible
+    // Without tenant context, fail-closed isolation throws MissingTenantContextException
     $this->context->reset();
-    expect(Package::count())->toBeGreaterThanOrEqual(2);
+    expect(fn () => Package::count())->toThrow(\App\Exceptions\MissingTenantContextException::class);
 
     // With tenant context set to Gym 1 (Central)
     $this->context->setTenant($this->gym);

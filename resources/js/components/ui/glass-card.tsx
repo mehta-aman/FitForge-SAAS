@@ -3,8 +3,8 @@ import { cn } from '@/lib/utils';
 
 export interface GlassCardProps extends React.HTMLAttributes<HTMLDivElement> {
     children: React.ReactNode;
-    glow?: 'gold' | 'cyan' | 'none';
-    radius?: 'sm' | 'md' | 'lg';
+    glow?: 'red' | 'gold' | 'cyan' | 'tenant' | 'none';
+    radius?: 'sm' | 'md' | 'lg' | 'xl';
     interactive?: boolean;
 }
 
@@ -17,30 +17,34 @@ export function GlassCard({
     ...props
 }: GlassCardProps) {
     const radiusClasses = {
-        sm: 'rounded-[12px]',
-        md: 'rounded-[18px]',
-        lg: 'rounded-[28px]',
+        sm: 'rounded-[8px]',
+        md: 'rounded-[10px]',
+        lg: 'rounded-[12px]',
+        xl: 'rounded-[14px]',
     };
 
     const glowClasses = {
         none: '',
-        gold: 'glow-gold border-amber-500/20 hover:border-amber-500/40',
-        cyan: 'glow-cyan border-sky-500/20 hover:border-sky-500/40',
+        red: 'border-brand-red/40 shadow-[0_0_0_1px_rgba(240,24,36,0.18)]',
+        gold: 'border-brand-red/40 shadow-[0_0_0_1px_rgba(240,24,36,0.18)]',
+        cyan: 'border-brand-cyan/40 shadow-[0_0_0_1px_rgba(2,132,199,0.18)]',
+        tenant: 'border-tenant-primary/40 shadow-[0_0_0_1px_var(--tenant-primary-muted)]',
     };
 
     return (
         <div
             className={cn(
-                'glass-card relative overflow-hidden p-6',
+                'glass-card relative overflow-hidden p-4 sm:p-6',
                 radiusClasses[radius],
                 glowClasses[glow],
-                interactive && 'cursor-pointer active:scale-[0.99] transition-transform duration-200',
+                interactive && 'glass-card-interactive hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red/50',
                 className
             )}
+            tabIndex={interactive ? 0 : undefined}
             {...props}
         >
-            {/* Subtle top specular reflection lightbar */}
-            <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/15 to-transparent" />
+            {/* Subtle top specular reflection line */}
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/10 dark:via-white/5 to-transparent" />
             {children}
         </div>
     );
