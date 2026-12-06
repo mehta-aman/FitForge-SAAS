@@ -1,11 +1,14 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Controllers;
 
 use App\Models\Attendance;
 use App\Models\Booking;
 use App\Models\Gym;
 use App\Models\Kiosk;
+use App\Models\KioskEvent;
 use App\Models\MemberProfile;
 use App\Models\User;
 use App\Modules\Membership\Services\MembershipLifecycleService;
@@ -19,38 +22,40 @@ use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
+/**
+ * Real-Time Multi-Tenant Reception Kiosk & Gym-QR Attendance Controller.
+ *
+ * Supports:
+ * - Kiosk display (/kiosk/{gym_slug}) showing the facility's scannable Gym QR + keypad
+ * - Real-time database event streaming (/api/kiosk/{gym_slug}/live)
+ * - Member smartphone QR scanning (/kiosk/scan/{qr_token} & POST /api/kiosk/scan-gym-qr)
+ * - Keypad / USB barcode check-in (/api/kiosk/{gym_slug}/check-in & /api/check-in)
+ */
 class KioskController extends Controller
 {
     /**
      * Render the Kiosk terminal interface.
-     * Supports:
-     * - Dedicated Gym Kiosk: /kiosk/{gym_slug} (Strictly isolated to this gym, zero template mock data)
-     * - Staff / Coach Kiosk: /kiosk (Redirects or resolves to active authenticated gym)
-     * - Interactive Demo Kiosk: /kiosk/demo or ?demo=1 (Displays template mock simulation for test drive)
      */
     public function show(Request $request, ?string $gymSlug = null): Response|RedirectResponse
     {
-        // 1. Check if user explicitly asked for Demo mode
         $isDemoRequested = $gymSlug === 'demo' || $request->query('demo') === '1' || $request->query('demo') === 'true';
 
         if ($isDemoRequested) {
             return $this->renderDemoKiosk();
         }
 
-        // 2. Resolve target gym
         $gym = null;
-        if (!empty($gymSlug)) {
+        if (! empty($gymSlug)) {
             $gym = Gym::where('slug', $gymSlug)->first();
-            if (!$gym) {
+            if (! $gym) {
                 abort(404, "Gym facility '{$gymSlug}' was not found.");
             }
         } else {
-            // No slug provided in URL: check authenticated user's associated gym
             $currentUser = auth()->user();
             if ($currentUser) {
-                $gym = $currentUser->gym 
-                    ?? $currentUser->gyms()->first() 
-                    ?? $currentUser->ownedGyms()->first() 
+                $gym = $currentUser->gym
+                    ?? $currentUser->gyms()->first()
+                    ?? $currentUser->ownedGyms()->first()
                     ?? Gym::first();
 
                 if ($gym) {
@@ -58,20 +63,21 @@ class KioskController extends Controller
                 }
             }
 
-            // Fallback for unauthenticated access with no slug: launch demo sandbox directly
             return $this->renderDemoKiosk();
         }
 
-        // 3. Set TenantContext to guarantee fail-closed multi-tenancy
-        $tenantContext = app(TenantContext::class);
-        $tenantContext->setTenant($gym);
+        // Bind tenant context to guarantee fail-closed multi-tenancy
+        app(TenantContext::class)->setTenant($gym);
 
-        // 4. Ensure an active Kiosk Station record exists for this gym in the database
+        // Guarantee every gym has a scannable QR token stored in the database
+        $qrToken = $this->ensureGymQrToken($gym);
+
+        // Ensure an active Kiosk Station record exists for this gym
         $kiosk = Kiosk::withoutTenant()->firstOrCreate(
             ['gym_id' => $gym->id],
             [
                 'name' => "{$gym->name} Reception Terminal #1",
-                'station_code' => 'KSK-' . strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $gym->slug), 0, 8)) . '-01',
+                'station_code' => 'KSK-'.strtoupper(substr((string) preg_replace('/[^A-Za-z0-9]/', '', $gym->slug), 0, 8)).'-01',
                 'kiosk_key' => Str::random(32),
                 'status' => 'active',
                 'sound_enabled' => true,
@@ -83,41 +89,7 @@ class KioskController extends Controller
         );
         $kiosk->touchHeartbeat($request->ip());
 
-        // 5. Query REAL-TIME attendance stats strictly for this gym today
-        $today = Carbon::today();
-        $todayCheckIns = Attendance::withoutTenant()
-            ->where('gym_id', $gym->id)
-            ->whereDate('check_in_time', $today)
-            ->count();
-
-        $activeOnFloor = Attendance::withoutTenant()
-            ->where('gym_id', $gym->id)
-            ->where('status', 'active_on_floor')
-            ->count();
-
-        // 6. Query REAL-TIME recent check-ins stream strictly for this gym today
-        $recentAttendances = Attendance::withoutTenant()
-            ->where('gym_id', $gym->id)
-            ->whereDate('check_in_time', $today)
-            ->with([
-                'user.memberProfile',
-                'user.bookings' => fn ($b) => $b->where('gym_id', $gym->id)->with('package'),
-            ])
-            ->latest('check_in_time')
-            ->limit(6)
-            ->get();
-
-        $recentCheckIns = $recentAttendances->map(function ($att) use ($gym) {
-            $user = $att->user;
-            $activeBooking = $user?->bookings?->firstWhere('status', 'active') ?? $user?->bookings?->first();
-            return [
-                'name' => $user?->name ?? 'Member',
-                'code' => $user?->memberProfile?->member_code ?? 'FF-' . str_pad((string) $att->user_id, 5, '0', STR_PAD_LEFT),
-                'plan' => $activeBooking?->package?->package_name ?? 'Active Pass',
-                'time' => Carbon::parse($att->check_in_time)->format('h:i A'),
-                'status' => $att->status === 'completed' ? 'checked_out' : 'active',
-            ];
-        })->values()->toArray();
+        $snapshot = $this->buildLiveSnapshot($gym);
 
         return Inertia::render('kiosk', [
             'isDemo' => false,
@@ -125,15 +97,18 @@ class KioskController extends Controller
                 'id' => $gym->id,
                 'name' => $gym->name,
                 'slug' => $gym->slug,
-                'brand_color' => $gym->brand_color ?? '#f01824',
+                'brand_color' => $gym->brand_color ?? '#F01824',
                 'currency_symbol' => $gym->currency_symbol ?? '₹',
                 'logo_url' => $gym->logo_url,
                 'secondary_logo_url' => $gym->secondary_logo_url,
                 'favicon_url' => $gym->favicon_url,
                 'address' => $gym->address,
                 'phone' => $gym->phone,
+                'qr_token' => $qrToken,
                 'operating_hours' => ($gym->opening_time && $gym->closing_time) ? "{$gym->opening_time} - {$gym->closing_time}" : null,
             ],
+            'kioskScanUrl' => url("/kiosk/scan/{$qrToken}"),
+            'latestEventId' => $snapshot['latestEventId'],
             'kiosk' => [
                 'id' => $kiosk->id,
                 'name' => $kiosk->name,
@@ -143,18 +118,207 @@ class KioskController extends Controller
                 'keypad_enabled' => (bool) $kiosk->keypad_enabled,
                 'camera_scanner_enabled' => (bool) $kiosk->camera_scanner_enabled,
             ],
-            'dailyStats' => [
-                'todayCheckIns' => $todayCheckIns,
-                'activeOnFloor' => $activeOnFloor,
-                'systemUptime' => '100%',
-            ],
-            'recentCheckIns' => $recentCheckIns,
+            'dailyStats' => $snapshot['dailyStats'],
+            'recentCheckIns' => $snapshot['recentCheckIns'],
             'auth' => auth()->user() ? [
                 'id' => auth()->id(),
                 'name' => auth()->user()->name,
                 'role' => auth()->user()->role,
             ] : null,
         ]);
+    }
+
+    /**
+     * Mobile Member Scan Landing Page (/kiosk/scan/{qr_token}).
+     * Authenticated members scanning the Kiosk QR with their phone camera land here;
+     * unauthenticated members are redirected through /login and returned automatically.
+     */
+    public function showScanPage(Request $request, string $qrToken): Response
+    {
+        $gym = Gym::where('qr_token', trim($qrToken))->first();
+        if (! $gym) {
+            abort(404, 'Invalid or expired gym kiosk QR code.');
+        }
+
+        $user = $request->user();
+
+        return Inertia::render('kiosk-scan', [
+            'gym' => [
+                'id' => $gym->id,
+                'name' => $gym->name,
+                'slug' => $gym->slug,
+                'brand_color' => $gym->brand_color ?? '#F01824',
+                'currency_symbol' => $gym->currency_symbol ?? '₹',
+                'logo_url' => $gym->logo_url,
+                'qr_token' => $gym->qr_token,
+            ],
+            'member' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+            ],
+        ]);
+    }
+
+    /**
+     * Real-time polling feed for an active Kiosk display (/api/kiosk/{gym_slug}/live).
+     * Returns newly logged KioskEvents since `after_id` plus live attendance counters.
+     */
+    public function live(Request $request, string $gymSlug): JsonResponse
+    {
+        $gym = Gym::where('slug', $gymSlug)->first();
+        if (! $gym) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Gym facility not found.',
+            ], 404);
+        }
+
+        app(TenantContext::class)->setTenant($gym);
+
+        // Throttle heartbeat writes to at most once every 30s
+        $kiosk = Kiosk::withoutTenant()->where('gym_id', $gym->id)->first();
+        if ($kiosk && (! $kiosk->last_heartbeat_at || $kiosk->last_heartbeat_at->lt(now()->subSeconds(30)))) {
+            $kiosk->touchHeartbeat($request->ip());
+        }
+
+        $afterId = max(0, (int) $request->query('after_id', 0));
+        $events = KioskEvent::withoutTenant()
+            ->where('gym_id', $gym->id)
+            ->where('id', '>', $afterId)
+            ->orderBy('id')
+            ->limit(15)
+            ->get()
+            ->map(fn (KioskEvent $event) => [
+                'id' => $event->id,
+                'action' => $event->action,
+                'method' => $event->method,
+                'member' => [
+                    'id' => $event->user_id,
+                    'name' => $event->member_name ?: 'Member',
+                    'code' => $event->member_code ?: '',
+                    'plan' => $event->plan_name,
+                ],
+                'message' => $event->message,
+                'errorMessage' => $event->action === 'error' ? $event->message : null,
+                'hasDues' => (bool) $event->has_dues,
+                'duesAmount' => (float) $event->dues_amount,
+                'monthlyVisits' => (int) $event->monthly_visits,
+                'streak' => (int) $event->streak,
+                'durationMinutes' => $event->duration_minutes,
+                'timestamp' => $event->created_at?->format('h:i A') ?? now()->format('h:i A'),
+            ])
+            ->values();
+
+        $snapshot = $this->buildLiveSnapshot($gym);
+
+        return response()->json([
+            'success' => true,
+            'latestEventId' => $snapshot['latestEventId'],
+            'events' => $events,
+            'dailyStats' => $snapshot['dailyStats'],
+            'recentCheckIns' => $snapshot['recentCheckIns'],
+            'qrToken' => $this->ensureGymQrToken($gym),
+        ]);
+    }
+
+    /**
+     * Authenticated Member scans the Gym's Kiosk QR code on their phone (POST /api/kiosk/scan-gym-qr).
+     * Marks attendance in the database and writes a KioskEvent so the Kiosk screen updates in real time.
+     */
+    public function scanGymQr(Request $request, ?MembershipLifecycleService $lifecycleService = null): JsonResponse
+    {
+        $validated = $request->validate([
+            'qr_token' => 'required|string',
+            'force_checkout' => 'nullable|boolean',
+        ]);
+
+        $user = $request->user();
+        if (! $user) {
+            return response()->json([
+                'success' => false,
+                'code' => 'UNAUTHENTICATED',
+                'message' => 'Please sign in to scan the gym kiosk QR code.',
+            ], 401);
+        }
+
+        $token = $this->extractGymQrToken($validated['qr_token']);
+        if (! $token) {
+            return response()->json([
+                'success' => false,
+                'code' => 'INVALID_GYM_QR',
+                'message' => 'Invalid kiosk QR code format.',
+            ], 422);
+        }
+
+        $gym = Gym::where('qr_token', $token)->first();
+        if (! $gym) {
+            return response()->json([
+                'success' => false,
+                'code' => 'GYM_QR_NOT_FOUND',
+                'message' => 'This QR code is not linked to an active gym station.',
+            ], 404);
+        }
+
+        app(TenantContext::class)->setTenant($gym);
+
+        // Locate or safely provision member profile if the user already holds an active relationship to this gym
+        $profile = MemberProfile::withoutTenant()
+            ->where('gym_id', $gym->id)
+            ->where('user_id', $user->id)
+            ->with(['user.bookings' => fn ($b) => $b->where('gym_id', $gym->id)->with('package')])
+            ->first();
+
+        if (! $profile) {
+            $belongsToGym = (int) $user->gym_id === (int) $gym->id
+                || (int) $gym->owner_id === (int) $user->id
+                || $user->ownedGyms()->where('gyms.id', $gym->id)->exists()
+                || DB::table('gym_user')
+                    ->where('gym_id', $gym->id)
+                    ->where('user_id', $user->id)
+                    ->where('status', 'approved')
+                    ->exists();
+
+            if ($belongsToGym) {
+                $profile = MemberProfile::withoutTenant()->create([
+                    'user_id' => $user->id,
+                    'gym_id' => $gym->id,
+                    'status' => 'active',
+                ]);
+                $profile->load(['user.bookings' => fn ($b) => $b->where('gym_id', $gym->id)->with('package')]);
+            } else {
+                $otherProfile = MemberProfile::withoutTenant()
+                    ->where('user_id', $user->id)
+                    ->with('gym')
+                    ->first();
+                $otherGymName = $otherProfile?->gym?->name ?? $user->gym?->name ?? 'another fitness facility';
+                $deniedMsg = "Access Restricted: You are registered at {$otherGymName}. This turnstile station only accepts registered members of {$gym->name}.";
+
+                $this->recordKioskEvent($gym, [
+                    'user_id' => $user->id,
+                    'action' => 'error',
+                    'method' => 'gym_qr_scan',
+                    'member_name' => $user->name,
+                    'member_code' => $otherProfile?->member_code ?? '',
+                    'message' => $deniedMsg,
+                ]);
+
+                return response()->json([
+                    'success' => false,
+                    'code' => 'CROSS_GYM_ACCESS_DENIED',
+                    'message' => $deniedMsg,
+                ], 403);
+            }
+        }
+
+        return $this->processTurnstileForProfile(
+            gym: $gym,
+            profile: $profile,
+            user: $user,
+            method: 'gym_qr_scan',
+            forceCheckout: (bool) ($validated['force_checkout'] ?? false),
+            lifecycleService: $lifecycleService,
+        );
     }
 
     /**
@@ -168,12 +332,15 @@ class KioskController extends Controller
                 'id' => 0,
                 'name' => 'FitForge Elite Gym (Demo Sandbox)',
                 'slug' => 'demo',
-                'brand_color' => '#f01824',
+                'brand_color' => '#F01824',
                 'currency_symbol' => '₹',
                 'logo_url' => null,
                 'address' => 'Interactive Demo Kiosk Station',
                 'phone' => '+1 (800) FIT-FORGE',
+                'qr_token' => 'GYM-QR-DEMO-SANDBOX',
             ],
+            'kioskScanUrl' => url('/kiosk/demo?scan=1'),
+            'latestEventId' => 0,
             'kiosk' => [
                 'id' => 0,
                 'name' => 'Demo Sandbox Station #1',
@@ -211,19 +378,28 @@ class KioskController extends Controller
             'member_code' => 'required|string',
             'gym_slug' => 'nullable|string',
             'gym_id' => 'nullable|integer',
-            'method' => 'nullable|in:qr_scan,kiosk,manual',
+            'method' => 'nullable|in:qr_scan,kiosk,manual,gym_qr_scan',
             'force_checkout' => 'nullable|boolean',
             'is_demo' => 'nullable|boolean',
         ]);
 
         $isDemo = (bool) ($validated['is_demo'] ?? false) || $gymSlug === 'demo';
 
-        // 1. Demo Mode Simulation handler
         if ($isDemo) {
-            return $this->handleDemoCheckIn($validated['member_code'], $validated['force_checkout'] ?? false);
+            return $this->handleDemoCheckIn($validated['member_code'], (bool) ($validated['force_checkout'] ?? false));
         }
 
-        // 2. Resolve target gym
+        // If a member accidentally scans or pastes a Gym QR token into the generic check-in endpoint,
+        // route it seamlessly into the authenticated Gym QR check-in pipeline.
+        $rawCode = trim($validated['member_code']);
+        if (str_contains($rawCode, '/kiosk/scan/') || str_starts_with(strtoupper($rawCode), 'GYM-QR-')) {
+            if ($request->user()) {
+                $request->merge(['qr_token' => $rawCode]);
+
+                return $this->scanGymQr($request, $lifecycleService);
+            }
+        }
+
         $targetSlug = $gymSlug ?: ($validated['gym_slug'] ?? null);
         $targetId = $validated['gym_id'] ?? null;
 
@@ -234,12 +410,12 @@ class KioskController extends Controller
             $gym = Gym::find($targetId);
         }
 
-        if (!$gym) {
+        if (! $gym) {
             $currentUser = auth()->user();
             $gym = $currentUser?->gym ?? $currentUser?->gyms()->first() ?? Gym::first();
         }
 
-        if (!$gym) {
+        if (! $gym) {
             return response()->json([
                 'success' => false,
                 'code' => 'GYM_NOT_SPECIFIED',
@@ -247,37 +423,52 @@ class KioskController extends Controller
             ], 400);
         }
 
-        // Bind tenant context
-        $tenantContext = app(TenantContext::class);
-        $tenantContext->setTenant($gym);
+        app(TenantContext::class)->setTenant($gym);
 
-        $searchCode = trim($validated['member_code']);
+        // Strict gym isolation lookup
+        $profile = $this->findProfileByCode($rawCode, $gym->id);
 
-        // 3. STRICT GYM ISOLATION LOOKUP: Search member strictly within $gym->id
-        $profile = $this->findProfileByCode($searchCode, $gym->id);
-
-        // 4. CROSS-GYM REJECTION CHECK: If not found in this gym, check if member belongs to ANOTHER gym
-        if (!$profile) {
-            $otherProfile = $this->findProfileByCode($searchCode, null);
+        if (! $profile) {
+            $otherProfile = $this->findProfileByCode($rawCode, null);
 
             if ($otherProfile && (int) $otherProfile->gym_id !== (int) $gym->id) {
                 $otherGymName = $otherProfile->gym?->name ?? 'another fitness facility';
+                $msg = "Access Restricted: You are registered at {$otherGymName}. This turnstile station only accepts registered athletes of {$gym->name}.";
+
+                $this->recordKioskEvent($gym, [
+                    'user_id' => $otherProfile->user_id,
+                    'action' => 'error',
+                    'method' => $validated['method'] ?? 'kiosk',
+                    'member_name' => $otherProfile->user?->name ?? 'Unauthorized Member',
+                    'member_code' => $otherProfile->member_code ?? $rawCode,
+                    'message' => $msg,
+                ]);
+
                 return response()->json([
                     'success' => false,
                     'code' => 'CROSS_GYM_ACCESS_DENIED',
-                    'message' => "Access Restricted: You are registered at {$otherGymName}. This turnstile station only accepts registered athletes of {$gym->name}.",
+                    'message' => $msg,
                 ], 403);
             }
+
+            $notFoundMsg = "Member code '{$rawCode}' is not recognized at {$gym->name}. Please register at reception.";
+            $this->recordKioskEvent($gym, [
+                'action' => 'error',
+                'method' => $validated['method'] ?? 'kiosk',
+                'member_name' => 'Unknown Code',
+                'member_code' => $rawCode,
+                'message' => $notFoundMsg,
+            ]);
 
             return response()->json([
                 'success' => false,
                 'code' => 'MEMBER_NOT_FOUND',
-                'message' => "Member code '{$searchCode}' is not recognized at {$gym->name}. Please register at reception.",
+                'message' => $notFoundMsg,
             ], 404);
         }
 
         $user = $profile->user;
-        if (!$user) {
+        if (! $user) {
             return response()->json([
                 'success' => false,
                 'code' => 'USER_NOT_FOUND',
@@ -285,7 +476,28 @@ class KioskController extends Controller
             ], 404);
         }
 
-        // 5. CHECK-OUT FLOW: Check if member is currently active on floor today in THIS gym
+        return $this->processTurnstileForProfile(
+            gym: $gym,
+            profile: $profile,
+            user: $user,
+            method: $validated['method'] ?? 'kiosk',
+            forceCheckout: (bool) ($validated['force_checkout'] ?? false),
+            lifecycleService: $lifecycleService,
+        );
+    }
+
+    /**
+     * Unified, transaction-safe turnstile check-in / check-out processor.
+     * Shared across Gym QR scans, member QR scans, and numeric keypad check-ins.
+     */
+    protected function processTurnstileForProfile(
+        Gym $gym,
+        MemberProfile $profile,
+        User $user,
+        string $method,
+        bool $forceCheckout,
+        ?MembershipLifecycleService $lifecycleService = null
+    ): JsonResponse {
         $activeAttendance = Attendance::withoutTenant()
             ->where('gym_id', $gym->id)
             ->where('user_id', $user->id)
@@ -298,14 +510,28 @@ class KioskController extends Controller
             $secondsSinceCheckIn = Carbon::parse($activeAttendance->check_in_time)->diffInSeconds(now());
 
             // Anti-double-tap cooldown (30 seconds)
-            if ($secondsSinceCheckIn < 30 && empty($validated['force_checkout'])) {
+            if ($secondsSinceCheckIn < 30 && ! $forceCheckout) {
+                $cooldownMsg = "Already Checked In! Welcome, {$user->name}. You entered ".Carbon::parse($activeAttendance->check_in_time)->diffForHumans().'.';
+                $activeOnFloor = Attendance::withoutTenant()->where('gym_id', $gym->id)->where('status', 'active_on_floor')->count();
+
+                $this->recordKioskEvent($gym, [
+                    'user_id' => $user->id,
+                    'attendance_id' => $activeAttendance->id,
+                    'action' => 'already_checked_in',
+                    'method' => $method,
+                    'member_name' => $user->name,
+                    'member_code' => $profile->member_code,
+                    'message' => $cooldownMsg,
+                ]);
+
                 return response()->json([
                     'success' => true,
                     'action' => 'already_checked_in',
-                    'message' => "Already Checked In! Welcome, {$user->name}. You entered " . Carbon::parse($activeAttendance->check_in_time)->diffForHumans() . ".",
+                    'message' => $cooldownMsg,
                     'check_in_time' => Carbon::parse($activeAttendance->check_in_time)->format('H:i'),
                     'elapsed_seconds' => $secondsSinceCheckIn,
-                    'active_on_floor' => Attendance::withoutTenant()->where('gym_id', $gym->id)->where('status', 'active_on_floor')->count(),
+                    'active_on_floor' => $activeOnFloor,
+                    'gym' => ['id' => $gym->id, 'name' => $gym->name, 'slug' => $gym->slug],
                     'member' => [
                         'id' => $user->id,
                         'name' => $user->name,
@@ -321,40 +547,33 @@ class KioskController extends Controller
                 'status' => 'completed',
             ]);
 
-            $monthlyVisits = Attendance::withoutTenant()
-                ->where('gym_id', $gym->id)
-                ->where('user_id', $user->id)
-                ->whereMonth('check_in_time', now()->month)
-                ->whereYear('check_in_time', now()->year)
-                ->count();
+            $metrics = $this->computeAttendanceMetrics($gym, $user);
+            $checkoutMsg = "Workout Completed! Great session, {$user->name}. Trained for {$durationMinutes} mins today.";
 
-            $streak = Attendance::withoutTenant()
-                ->where('gym_id', $gym->id)
-                ->where('user_id', $user->id)
-                ->where('check_in_time', '>=', now()->subDays(30))
-                ->distinct()
-                ->count(DB::raw('DATE(check_in_time)'));
-
-            $activeOnFloor = Attendance::withoutTenant()
-                ->where('gym_id', $gym->id)
-                ->where('status', 'active_on_floor')
-                ->count();
-
-            $todayCheckIns = Attendance::withoutTenant()
-                ->where('gym_id', $gym->id)
-                ->whereDate('check_in_time', Carbon::today())
-                ->count();
+            $this->recordKioskEvent($gym, [
+                'user_id' => $user->id,
+                'attendance_id' => $activeAttendance->id,
+                'action' => 'checked_out',
+                'method' => $method,
+                'member_name' => $user->name,
+                'member_code' => $profile->member_code,
+                'message' => $checkoutMsg,
+                'monthly_visits' => $metrics['monthly_visits'],
+                'streak' => $metrics['streak'],
+                'duration_minutes' => $durationMinutes,
+            ]);
 
             return response()->json([
                 'success' => true,
                 'action' => 'checked_out',
-                'message' => "Workout Completed! Great session, {$user->name}. Trained for {$durationMinutes} mins today.",
+                'message' => $checkoutMsg,
                 'session_duration_minutes' => $durationMinutes,
                 'check_out_time' => now()->format('H:i'),
-                'monthly_visits' => $monthlyVisits,
-                'streak' => max(1, $streak),
-                'active_on_floor' => $activeOnFloor,
-                'today_check_ins' => $todayCheckIns,
+                'monthly_visits' => $metrics['monthly_visits'],
+                'streak' => $metrics['streak'],
+                'active_on_floor' => $metrics['active_on_floor'],
+                'today_check_ins' => $metrics['today_check_ins'],
+                'gym' => ['id' => $gym->id, 'name' => $gym->name, 'slug' => $gym->slug],
                 'member' => [
                     'id' => $user->id,
                     'name' => $user->name,
@@ -363,11 +582,20 @@ class KioskController extends Controller
             ]);
         }
 
-        // 6. FRESH CHECK-IN FLOW
+        // Fresh Check-In eligibility guard (Rules A, B, C)
         $lifecycleService = $lifecycleService ?? app(MembershipLifecycleService::class);
         $access = $lifecycleService->validateAccessForCheckIn($user, $gym);
 
-        if (!$access['eligible']) {
+        if (! $access['eligible']) {
+            $this->recordKioskEvent($gym, [
+                'user_id' => $user->id,
+                'action' => 'error',
+                'method' => $method,
+                'member_name' => $user->name,
+                'member_code' => $profile->member_code,
+                'message' => $access['message'],
+            ]);
+
             return response()->json([
                 'success' => false,
                 'code' => $access['code'],
@@ -375,28 +603,129 @@ class KioskController extends Controller
             ], 403);
         }
 
-        // Calculate dues specifically for this gym
         $activeBooking = Booking::withoutTenant()
             ->where('gym_id', $gym->id)
             ->where('user_id', $user->id)
             ->whereIn('status', ['active', 'scheduled'])
+            ->with('package')
             ->latest('id')
             ->first();
 
         $balanceDue = $activeBooking ? (float) $activeBooking->balance_due : 0.0;
+        $planName = $activeBooking?->package?->package_name ?? 'Active Pass';
 
-        // Record attendance strictly under this gym
+        $attendanceMethod = in_array($method, ['qr_scan', 'kiosk', 'manual'], true) ? $method : 'qr_scan';
+
         $attendance = Attendance::withoutTenant()->create([
             'gym_id' => $gym->id,
             'user_id' => $user->id,
             'check_in_time' => now(),
-            'method' => $validated['method'] ?? 'kiosk',
+            'method' => $attendanceMethod,
             'status' => 'active_on_floor',
         ]);
 
-        // Update Kiosk timestamp
         Kiosk::withoutTenant()->where('gym_id', $gym->id)->update(['last_checkin_at' => now()]);
 
+        $metrics = $this->computeAttendanceMetrics($gym, $user);
+        $welcomeMsg = "Welcome to {$gym->name}, {$user->name}! Access granted.";
+
+        $this->recordKioskEvent($gym, [
+            'user_id' => $user->id,
+            'attendance_id' => $attendance->id,
+            'action' => 'checked_in',
+            'method' => $method,
+            'member_name' => $user->name,
+            'member_code' => $profile->member_code,
+            'plan_name' => $planName,
+            'message' => $welcomeMsg,
+            'has_dues' => $balanceDue > 0,
+            'dues_amount' => $balanceDue,
+            'monthly_visits' => $metrics['monthly_visits'],
+            'streak' => $metrics['streak'],
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'action' => 'checked_in',
+            'message' => $welcomeMsg,
+            'has_dues' => $balanceDue > 0,
+            'dues_amount' => $balanceDue,
+            'attendance' => $attendance,
+            'check_in_time' => now()->format('H:i'),
+            'monthly_visits' => $metrics['monthly_visits'],
+            'streak' => $metrics['streak'],
+            'today_check_ins' => $metrics['today_check_ins'],
+            'active_on_floor' => $metrics['active_on_floor'],
+            'gym' => ['id' => $gym->id, 'name' => $gym->name, 'slug' => $gym->slug],
+            'member' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'code' => $profile->member_code,
+                'plan' => $planName,
+            ],
+        ]);
+    }
+
+    /**
+     * Build real-time daily turnstile stats, recent check-ins, and latest KioskEvent cursor.
+     */
+    protected function buildLiveSnapshot(Gym $gym): array
+    {
+        $today = Carbon::today();
+        $todayCheckIns = Attendance::withoutTenant()
+            ->where('gym_id', $gym->id)
+            ->whereDate('check_in_time', $today)
+            ->count();
+
+        $activeOnFloor = Attendance::withoutTenant()
+            ->where('gym_id', $gym->id)
+            ->where('status', 'active_on_floor')
+            ->count();
+
+        $recentAttendances = Attendance::withoutTenant()
+            ->where('gym_id', $gym->id)
+            ->whereDate('check_in_time', $today)
+            ->with([
+                'user.memberProfile',
+                'user.bookings' => fn ($b) => $b->where('gym_id', $gym->id)->with('package'),
+            ])
+            ->latest('check_in_time')
+            ->limit(6)
+            ->get();
+
+        $recentCheckIns = $recentAttendances->map(function ($att) {
+            $user = $att->user;
+            $activeBooking = $user?->bookings?->firstWhere('status', 'active') ?? $user?->bookings?->first();
+
+            return [
+                'name' => $user?->name ?? 'Member',
+                'code' => $user?->memberProfile?->member_code ?? 'FF-'.str_pad((string) $att->user_id, 5, '0', STR_PAD_LEFT),
+                'plan' => $activeBooking?->package?->package_name ?? 'Active Pass',
+                'time' => Carbon::parse($att->check_in_time)->format('h:i A'),
+                'status' => $att->status === 'completed' ? 'checked_out' : 'active',
+            ];
+        })->values()->toArray();
+
+        $latestEventId = (int) (KioskEvent::withoutTenant()
+            ->where('gym_id', $gym->id)
+            ->max('id') ?? 0);
+
+        return [
+            'latestEventId' => $latestEventId,
+            'dailyStats' => [
+                'todayCheckIns' => $todayCheckIns,
+                'activeOnFloor' => $activeOnFloor,
+                'systemUptime' => '100%',
+            ],
+            'recentCheckIns' => $recentCheckIns,
+        ];
+    }
+
+    /**
+     * Compute member visit count, streak, and facility counters.
+     */
+    protected function computeAttendanceMetrics(Gym $gym, User $user): array
+    {
         $monthlyVisits = Attendance::withoutTenant()
             ->where('gym_id', $gym->id)
             ->where('user_id', $user->id)
@@ -421,25 +750,58 @@ class KioskController extends Controller
             ->where('status', 'active_on_floor')
             ->count();
 
-        return response()->json([
-            'success' => true,
-            'action' => 'checked_in',
-            'message' => "Welcome to {$gym->name}, {$user->name}! Access granted.",
-            'has_dues' => $balanceDue > 0,
-            'dues_amount' => $balanceDue,
-            'attendance' => $attendance,
-            'check_in_time' => now()->format('H:i'),
+        return [
             'monthly_visits' => $monthlyVisits,
             'streak' => max(1, $streak),
             'today_check_ins' => $todayCheckIns,
             'active_on_floor' => $activeOnFloor,
-            'member' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'code' => $profile->member_code,
-                'plan' => $activeBooking?->package?->package_name ?? 'Active Pass',
-            ],
-        ]);
+        ];
+    }
+
+    /**
+     * Persist a KioskEvent record for real-time display synchronization.
+     */
+    protected function recordKioskEvent(Gym $gym, array $attributes): void
+    {
+        try {
+            KioskEvent::withoutTenant()->create(array_merge([
+                'gym_id' => $gym->id,
+            ], $attributes));
+        } catch (\Throwable) {
+            // Do not fail check-in if event telemetry insert fails
+        }
+    }
+
+    /**
+     * Ensure the gym has a persistent scannable QR token.
+     */
+    protected function ensureGymQrToken(Gym $gym): string
+    {
+        if (! empty($gym->qr_token)) {
+            return $gym->qr_token;
+        }
+
+        $token = 'GYM-QR-'.strtoupper(Str::slug($gym->slug ?? 'gym')).'-'.strtoupper(Str::random(6));
+        $gym->update(['qr_token' => $token]);
+
+        return $token;
+    }
+
+    /**
+     * Extract a gym QR token from either a scanned URL (/kiosk/scan/{token}) or raw token string.
+     */
+    protected function extractGymQrToken(string $raw): string
+    {
+        $trimmed = trim($raw);
+        if (str_contains($trimmed, '/kiosk/scan/')) {
+            $path = (string) parse_url($trimmed, PHP_URL_PATH);
+            $parts = explode('/kiosk/scan/', $path);
+            if (! empty($parts[1])) {
+                return trim(explode('/', $parts[1])[0]);
+            }
+        }
+
+        return $trimmed;
     }
 
     /**
@@ -454,7 +816,7 @@ class KioskController extends Controller
             '99014' => ['name' => 'Elena Rostova', 'code' => 'FF-99014', 'plan' => 'Premium Quarterly Pass', 'status' => 'expired'],
         ];
 
-        $clean = preg_replace('/[^0-9]/', '', $memberCode);
+        $clean = (string) preg_replace('/[^0-9]/', '', $memberCode);
         $member = $demoMembers[$clean] ?? [
             'name' => "Demo Member #{$memberCode}",
             'code' => "FF-{$memberCode}",
@@ -487,7 +849,6 @@ class KioskController extends Controller
 
     /**
      * Resolve a MemberProfile by exact code/token or numeric keypad digits.
-     * Enforces optional gym scoping cleanly without partial false-positives on short digit strings.
      */
     protected function findProfileByCode(string $searchCode, ?int $gymId): ?MemberProfile
     {
@@ -495,17 +856,18 @@ class KioskController extends Controller
             $query = MemberProfile::withoutTenant();
             if ($gymId !== null) {
                 $query->where('gym_id', $gymId)
-                      ->with(['user.bookings' => fn ($b) => $b->where('gym_id', $gymId)->with('package')]);
+                    ->with(['user.bookings' => fn ($b) => $b->where('gym_id', $gymId)->with('package')]);
             } else {
                 $query->with('gym');
             }
+
             return $query;
         };
 
         $profile = $buildBase()
             ->where(function ($q) use ($searchCode) {
                 $q->where('member_code', $searchCode)
-                  ->orWhere('qr_checkin_token', $searchCode);
+                    ->orWhere('qr_checkin_token', $searchCode);
             })
             ->first();
 
@@ -513,8 +875,8 @@ class KioskController extends Controller
             return $profile;
         }
 
-        $numericCode = preg_replace('/[^0-9]/', '', $searchCode);
-        if (empty($numericCode)) {
+        $numericCode = (string) preg_replace('/[^0-9]/', '', $searchCode);
+        if ($numericCode === '') {
             return null;
         }
 

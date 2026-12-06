@@ -7,6 +7,7 @@ use App\Models\Gym;
 use App\Models\MemberProfile;
 use App\Models\Package;
 use App\Models\User;
+use App\Services\MemberOnboardingService;
 use App\Services\PlatformAuditService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -47,7 +48,7 @@ class MemberGymController extends Controller
                     'package_type' => $p->package_type,
                     'duration_days' => $p->duration_days,
                     'price' => (float) $p->price,
-                    'price_formatted' => ($gym->currency_symbol ?? '₹') . number_format((float) $p->price, 2),
+                    'price_formatted' => ($gym->currency_symbol ?? '₹').number_format((float) $p->price, 2),
                     'description' => $p->description,
                 ]);
 
@@ -70,7 +71,7 @@ class MemberGymController extends Controller
                 'closing_time' => $gym->closing_time ?? '22:30:00',
                 'packages_count' => $packages->count(),
                 'starting_price' => $packages->min('price') ?? 0,
-                'starting_price_formatted' => ($gym->currency_symbol ?? '₹') . number_format($packages->min('price') ?? 0, 2),
+                'starting_price_formatted' => ($gym->currency_symbol ?? '₹').number_format($packages->min('price') ?? 0, 2),
                 'packages' => $packages,
                 'my_request_status' => $pivot ? $pivot->status : null,
                 'membership_status' => $pivot ? $pivot->status : null,
@@ -97,7 +98,7 @@ class MemberGymController extends Controller
     public function requestJoin(Request $request, Gym $gym): JsonResponse|RedirectResponse
     {
         $user = $request->user();
-        if (!$user) {
+        if (! $user) {
             abort(401);
         }
 
@@ -106,6 +107,7 @@ class MemberGymController extends Controller
             if ($request->wantsJson()) {
                 return response()->json(['success' => false, 'message' => $msg], 422);
             }
+
             return redirect()->back()->with('error', $msg);
         }
 
@@ -126,6 +128,7 @@ class MemberGymController extends Controller
             if ($request->wantsJson()) {
                 return response()->json(['success' => false, 'message' => $msg], 422);
             }
+
             return redirect()->back()->with('info', $msg);
         }
 
@@ -134,6 +137,7 @@ class MemberGymController extends Controller
             if ($request->wantsJson()) {
                 return response()->json(['success' => false, 'message' => $msg], 422);
             }
+
             return redirect()->back()->with('info', $msg);
         }
 
@@ -158,23 +162,14 @@ class MemberGymController extends Controller
             $user->update(['gym_id' => $gym->id]);
         }
 
-        // Ensure a baseline member profile exists
-        $profile = MemberProfile::withoutTenant()
-            ->where('user_id', $user->id)
-            ->first();
-
-        if (!$profile) {
-            MemberProfile::create([
-                'gym_id' => $gym->id,
-                'user_id' => $user->id,
-                'member_code' => MemberProfile::generateUniqueMemberCode($gym->id),
-                'qr_checkin_token' => 'QR-' . strtoupper(Str::slug($gym->slug)) . '-' . strtoupper(Str::random(10)),
-                'emergency_contact_phone' => $user->phone,
-                'fitness_goals' => $validated['notes'] ?? 'Strength, conditioning, and physique optimization',
-                'gender' => $user->gender,
-                'date_of_birth' => $user->birthdate,
-            ]);
-        }
+        // Ensure a complete member profile and baseline measurement exist from user's onboarding biometrics
+        app(MemberOnboardingService::class)->hydrateProfileAndMeasurement(
+            user: $user,
+            gym: $gym,
+            explicitInput: ['fitness_goals' => $validated['notes'] ?? null],
+            recordedByUserId: $user->id,
+            qrToken: 'QR-'.strtoupper(Str::slug($gym->slug)).'-'.strtoupper(Str::random(10)),
+        );
 
         PlatformAuditService::log(
             action: 'member.join_requested',
@@ -204,7 +199,7 @@ class MemberGymController extends Controller
     public function cancelRequest(Request $request, Gym $gym): JsonResponse|RedirectResponse
     {
         $user = $request->user();
-        if (!$user) {
+        if (! $user) {
             abort(401);
         }
 
@@ -214,11 +209,12 @@ class MemberGymController extends Controller
             ->where('status', 'pending')
             ->first();
 
-        if (!$existing) {
+        if (! $existing) {
             $msg = 'No pending membership request found for this facility.';
             if ($request->wantsJson()) {
                 return response()->json(['success' => false, 'message' => $msg], 404);
             }
+
             return redirect()->back()->with('error', $msg);
         }
 
@@ -254,7 +250,7 @@ class MemberGymController extends Controller
     public function myGymData(Request $request): JsonResponse
     {
         $user = $request->user();
-        if (!$user) {
+        if (! $user) {
             abort(401);
         }
 
@@ -324,7 +320,7 @@ class MemberGymController extends Controller
                     'package_type' => $p->package_type,
                     'duration_days' => $p->duration_days,
                     'price' => (float) $p->price,
-                    'price_formatted' => ($approvedPivot->currency_symbol ?? '₹') . number_format((float) $p->price, 2),
+                    'price_formatted' => ($approvedPivot->currency_symbol ?? '₹').number_format((float) $p->price, 2),
                     'description' => $p->description,
                 ]);
 
@@ -354,15 +350,15 @@ class MemberGymController extends Controller
                     'package_type' => $booking->package?->package_type ?? 'Standard',
                     'duration_days' => $booking->package?->duration_days ?? 30,
                     'price' => (float) ($booking->package?->price ?? $booking->total_amount),
-                    'price_formatted' => ($approvedPivot->currency_symbol ?? '₹') . number_format((float) ($booking->package?->price ?? $booking->total_amount), 2),
+                    'price_formatted' => ($approvedPivot->currency_symbol ?? '₹').number_format((float) ($booking->package?->price ?? $booking->total_amount), 2),
                     'start_date' => $booking->start_date ? Carbon::parse($booking->start_date)->format('M d, Y') : Carbon::today()->format('M d, Y'),
                     'expire_date' => $expireDate->format('M d, Y'),
                     'days_remaining' => $daysRemaining,
                     'days_left' => $daysRemaining,
                     'payment_status' => $booking->payment_status ?? 'unpaid',
                     'status' => $booking->status,
-                    'member_code' => $profile?->member_code ?? ('FF-' . str_pad((string) $user->id, 5, '0', STR_PAD_LEFT)),
-                    'qr_checkin_token' => $profile?->qr_checkin_token ?? 'QR-' . $user->id,
+                    'member_code' => $profile?->member_code ?? ('FF-'.str_pad((string) $user->id, 5, '0', STR_PAD_LEFT)),
+                    'qr_checkin_token' => $profile?->qr_checkin_token ?? 'QR-'.$user->id,
                 ];
             }
         }
@@ -409,7 +405,7 @@ class MemberGymController extends Controller
                 'package' => $req->package_id ? [
                     'id' => $req->package_id,
                     'name' => $req->package_name,
-                    'price_formatted' => ($req->currency_symbol ?? '₹') . number_format((float) $req->package_price, 2),
+                    'price_formatted' => ($req->currency_symbol ?? '₹').number_format((float) $req->package_price, 2),
                     'duration_days' => $req->duration_days,
                 ] : null,
             ];
@@ -431,7 +427,7 @@ class MemberGymController extends Controller
                         'package_type' => $p->package_type,
                         'duration_days' => $p->duration_days,
                         'price' => (float) $p->price,
-                        'price_formatted' => ($g->currency_symbol ?? '₹') . number_format((float) $p->price, 2),
+                        'price_formatted' => ($g->currency_symbol ?? '₹').number_format((float) $p->price, 2),
                         'description' => $p->description,
                     ]);
 
@@ -455,7 +451,7 @@ class MemberGymController extends Controller
                     'currency_symbol' => $g->currency_symbol ?? '₹',
                     'packages_count' => $packages->count(),
                     'starting_price' => $packages->min('price') ?? 0,
-                    'starting_price_formatted' => ($g->currency_symbol ?? '₹') . number_format($packages->min('price') ?? 0, 2),
+                    'starting_price_formatted' => ($g->currency_symbol ?? '₹').number_format($packages->min('price') ?? 0, 2),
                     'packages' => $packages,
                     'membership_status' => $isApproved ? 'approved' : ($isPending ? 'pending' : null),
                     'amenities' => [

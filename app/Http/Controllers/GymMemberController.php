@@ -6,11 +6,11 @@ use App\Models\Booking;
 use App\Models\Gym;
 use App\Models\Package;
 use App\Models\Payment;
-use App\Models\TrainerMemberAssignment;
 use App\Models\User;
 use App\Modules\Member\Contracts\MemberServiceInterface;
 use App\Modules\Member\Exceptions\UnauthorizedMemberAccessException;
 use App\Modules\Membership\Services\MembershipLifecycleService;
+use App\Services\MemberOnboardingService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -40,7 +40,7 @@ class GymMemberController extends Controller
     public function index(Request $request): JsonResponse
     {
         $currentUser = $request->user();
-        if (!$currentUser) {
+        if (! $currentUser) {
             abort(401);
         }
 
@@ -60,7 +60,7 @@ class GymMemberController extends Controller
                 'name' => $u->name,
                 'email' => $u->email,
                 'phone' => $u->phone,
-                'code' => $profile?->member_code ?? ('FF-' . str_pad((string) $u->id, 5, '0', STR_PAD_LEFT)),
+                'code' => $profile?->member_code ?? ('FF-'.str_pad((string) $u->id, 5, '0', STR_PAD_LEFT)),
                 'plan' => $activeBooking?->package?->package_name ?? 'No active pass',
                 'status' => $activeBooking?->status ?? ($pivot?->status ?? $u->status ?? 'active'),
                 'membership_status' => $pivot?->status ?? $u->status ?? 'active',
@@ -90,7 +90,7 @@ class GymMemberController extends Controller
     public function show(Request $request, User $user): JsonResponse
     {
         $currentUser = $request->user();
-        if (!$currentUser) {
+        if (! $currentUser) {
             abort(401);
         }
 
@@ -98,6 +98,7 @@ class GymMemberController extends Controller
 
         try {
             $details = $this->memberService->getMemberDetails($user, $gym, $currentUser);
+
             return response()->json([
                 'success' => true,
                 'data' => $details,
@@ -113,58 +114,41 @@ class GymMemberController extends Controller
     public function store(Request $request): RedirectResponse|JsonResponse
     {
         $currentUser = $request->user();
-        if (!$currentUser) {
+        if (! $currentUser) {
             abort(401);
         }
 
         $gym = $this->resolveActiveGym($request);
 
         $validated = $request->validate([
+            ...MemberOnboardingService::validationRules(),
             'name' => 'required|string|max:150',
             'email' => 'required|email|max:255',
-            'phone' => 'nullable|string|max:30',
             'password' => 'nullable|string|min:6',
             'package_id' => 'nullable|exists:packages,id',
             'paid_amount' => 'nullable|numeric|min:0',
             'payment_method' => 'nullable|string|in:Cash,Card,UPI,Bank Transfer,Online',
-            'gender' => 'nullable|string|in:male,female,other',
-            'date_of_birth' => 'nullable|date',
-            'height' => 'nullable|string|max:20',
-            'weight' => 'nullable|string|max:20',
-            'target_weight' => 'nullable|numeric|min:20|max:500',
-            'activity_level' => 'nullable|string|max:100',
-            'city' => 'nullable|string|max:100',
-            'state' => 'nullable|string|max:100',
-            'address' => 'nullable|string|max:255',
-            'emergency_name' => 'nullable|string|max:150',
-            'emergency_phone' => 'nullable|string|max:30',
-            'medical_notes' => 'nullable|string|max:1000',
-            'fitness_goals' => 'nullable|string|max:1000',
             'trainer_id' => 'nullable|exists:users,id',
         ]);
+
+        $onboarding = app(MemberOnboardingService::class);
+        $normalized = $onboarding->normalizePayload($validated);
 
         $userData = [
             'name' => $validated['name'],
             'email' => $validated['email'],
-            'phone' => $validated['phone'] ?? null,
-            'password' => !empty($validated['password']) ? $validated['password'] : 'welcome@123',
+            'phone' => $normalized['phone'] ?? null,
+            'gender' => $normalized['gender'] ?? null,
+            'birthdate' => $normalized['date_of_birth'] ?? null,
+            'onboarding_biometrics' => ! empty($normalized) ? $normalized : null,
+            'password' => ! empty($validated['password']) ? $validated['password'] : 'welcome@123',
         ];
 
-        $profileData = [
-            'gender' => $validated['gender'] ?? 'male',
-            'date_of_birth' => $validated['date_of_birth'] ?? null,
-            'height' => $validated['height'] ?? '175 cm',
-            'weight' => $validated['weight'] ?? '75 kg',
-            'target_weight' => $validated['target_weight'] ?? null,
-            'activity_level' => $validated['activity_level'] ?? null,
-            'city' => $validated['city'] ?? null,
-            'state' => $validated['state'] ?? null,
-            'address' => $validated['address'] ?? null,
-            'emergency_contact_name' => $validated['emergency_name'] ?? null,
-            'emergency_contact_phone' => $validated['emergency_phone'] ?? null,
-            'medical_conditions' => $validated['medical_notes'] ?? null,
-            'fitness_goals' => $validated['fitness_goals'] ?? null,
-        ];
+        $profileData = array_merge([
+            'gender' => 'male',
+            'height' => '175 cm',
+            'weight' => '75 kg',
+        ], $normalized);
 
         $package = null;
         $totalAmount = 0.0;
@@ -174,9 +158,9 @@ class GymMemberController extends Controller
 
         try {
             // Pre-validate package ownership and Rule C payment threshold BEFORE user creation
-            if (!empty($validated['package_id'])) {
+            if (! empty($validated['package_id'])) {
                 $package = Package::where('gym_id', $gym->id)->find($validated['package_id']);
-                if (!$package) {
+                if (! $package) {
                     abort(404, 'Package not found in this facility.');
                 }
 
@@ -187,7 +171,7 @@ class GymMemberController extends Controller
                 // Evaluate Rule C initial payment policy
                 $threshold = $this->lifecycleService->evaluatePaymentThreshold($package, $paidAmount, $gym);
 
-                if (!$threshold['eligible'] && $paidAmount < $threshold['required_initial']) {
+                if (! $threshold['eligible'] && $paidAmount < $threshold['required_initial']) {
                     throw ValidationException::withMessages([
                         'paid_amount' => [$threshold['message']],
                     ]);
@@ -198,7 +182,7 @@ class GymMemberController extends Controller
             $member = $registration['user'];
 
             // Optional: Trainer Assignment
-            if (!empty($validated['trainer_id'])) {
+            if (! empty($validated['trainer_id'])) {
                 $trainer = User::find((int) $validated['trainer_id']);
                 if ($trainer) {
                     rescue(fn () => $this->memberService->assignTrainer($currentUser, $trainer, $member, $gym));
@@ -215,7 +199,7 @@ class GymMemberController extends Controller
                     'gym_id' => $gym->id,
                     'user_id' => $member->id,
                     'package_id' => $package->id,
-                    'booking_number' => 'BK-' . strtoupper(Str::random(8)),
+                    'booking_number' => 'BK-'.strtoupper(Str::random(8)),
                     'status' => $status,
                     'start_date' => Carbon::now()->toDateString(),
                     'expire_date' => Carbon::now()->addDays($package->duration_days)->toDateString(),
@@ -230,7 +214,7 @@ class GymMemberController extends Controller
                         'gym_id' => $gym->id,
                         'booking_id' => $booking->id,
                         'user_id' => $member->id,
-                        'receipt_no' => 'REC-' . strtoupper(Str::random(8)),
+                        'receipt_no' => 'REC-'.strtoupper(Str::random(8)),
                         'amount' => $paidAmount,
                         'payment_method' => $paymentMethod,
                         'payment_date' => Carbon::now(),
@@ -244,7 +228,7 @@ class GymMemberController extends Controller
                 ? "Existing verified athlete '{$member->name}' enrolled into this facility successfully!"
                 : "New member '{$member->name}' registered successfully!";
 
-            if ($request->wantsJson() && !$request->header('X-Inertia')) {
+            if ($request->wantsJson() && ! $request->header('X-Inertia')) {
                 return response()->json([
                     'success' => true,
                     'message' => $message,
@@ -261,6 +245,7 @@ class GymMemberController extends Controller
             if ($request->wantsJson()) {
                 return response()->json(['success' => false, 'errors' => $e->errors()], 422);
             }
+
             return redirect()->back()->withErrors($e->errors())->with('error', $e->getMessage());
         } catch (UnauthorizedMemberAccessException $e) {
             abort(403, $e->getMessage());
@@ -273,13 +258,13 @@ class GymMemberController extends Controller
     public function update(Request $request, User $user): RedirectResponse|JsonResponse
     {
         $currentUser = $request->user();
-        if (!$currentUser) {
+        if (! $currentUser) {
             abort(401);
         }
 
         $gym = $this->resolveActiveGym($request);
 
-        if (!$this->memberService->canAccessMember($currentUser, $user, $gym)) {
+        if (! $this->memberService->canAccessMember($currentUser, $user, $gym)) {
             abort(403, 'Unauthorized to edit member profiles.');
         }
 
@@ -287,33 +272,41 @@ class GymMemberController extends Controller
             'name' => 'required|string|max:150',
             'phone' => 'nullable|string|max:30',
             'gender' => 'nullable|string|in:male,female,other',
+            'birthdate' => 'nullable|date',
             'date_of_birth' => 'nullable|date',
             'height' => 'nullable|string|max:20',
             'weight' => 'nullable|string|max:20',
             'emergency_name' => 'nullable|string|max:150',
             'emergency_phone' => 'nullable|string|max:30',
+            'emergency_contact_name' => 'nullable|string|max:150',
+            'emergency_contact_phone' => 'nullable|string|max:30',
             'medical_notes' => 'nullable|string|max:1000',
+            'medical_conditions' => 'nullable|string|max:1000',
             'fitness_goals' => 'nullable|string|max:1000',
             'status' => 'nullable|in:approved,active,inactive,suspended,rejected,pending',
         ]);
 
+        $dob = $validated['date_of_birth'] ?? ($validated['birthdate'] ?? null);
+
         $user->update([
             'name' => $validated['name'],
             'phone' => $validated['phone'] ?? $user->phone,
+            'gender' => $validated['gender'] ?? $user->gender,
+            'birthdate' => $dob ?? $user->birthdate,
         ]);
 
         $this->memberService->updateMemberProfile($user, $gym, [
             'gender' => $validated['gender'] ?? 'male',
-            'date_of_birth' => $validated['date_of_birth'] ?? null,
+            'date_of_birth' => $dob ?? $user->birthdate,
             'height' => $validated['height'] ?? '175 cm',
             'weight' => $validated['weight'] ?? '75 kg',
-            'emergency_contact_name' => $validated['emergency_name'] ?? null,
-            'emergency_contact_phone' => $validated['emergency_phone'] ?? null,
-            'medical_conditions' => $validated['medical_notes'] ?? null,
+            'emergency_contact_name' => $validated['emergency_contact_name'] ?? ($validated['emergency_name'] ?? null),
+            'emergency_contact_phone' => $validated['emergency_contact_phone'] ?? ($validated['emergency_phone'] ?? null),
+            'medical_conditions' => $validated['medical_conditions'] ?? ($validated['medical_notes'] ?? null),
             'fitness_goals' => $validated['fitness_goals'] ?? null,
         ]);
 
-        if (!empty($validated['status'])) {
+        if (! empty($validated['status'])) {
             $this->memberService->updateMemberStatus($user, $gym, $validated['status'], $currentUser);
         }
 
@@ -333,7 +326,7 @@ class GymMemberController extends Controller
     public function approve(Request $request, User $user): RedirectResponse|JsonResponse
     {
         $currentUser = $request->user();
-        if (!$currentUser) {
+        if (! $currentUser) {
             abort(401);
         }
 
@@ -376,7 +369,7 @@ class GymMemberController extends Controller
     public function reject(Request $request, User $user): RedirectResponse|JsonResponse
     {
         $currentUser = $request->user();
-        if (!$currentUser) {
+        if (! $currentUser) {
             abort(401);
         }
 
@@ -405,7 +398,7 @@ class GymMemberController extends Controller
     public function updateStatus(Request $request, User $user): RedirectResponse|JsonResponse
     {
         $currentUser = $request->user();
-        if (!$currentUser) {
+        if (! $currentUser) {
             abort(401);
         }
 
@@ -441,13 +434,13 @@ class GymMemberController extends Controller
     public function destroy(Request $request, User $user): RedirectResponse|JsonResponse
     {
         $currentUser = $request->user();
-        if (!$currentUser) {
+        if (! $currentUser) {
             abort(401);
         }
 
         $gym = $this->resolveActiveGym($request);
 
-        if (!$this->memberService->canAccessMember($currentUser, $user, $gym)) {
+        if (! $this->memberService->canAccessMember($currentUser, $user, $gym)) {
             abort(403, 'Unauthorized: Cross-tenant member modification strictly prohibited.');
         }
 
@@ -484,7 +477,7 @@ class GymMemberController extends Controller
     public function assignTrainer(Request $request, User $user): RedirectResponse|JsonResponse
     {
         $currentUser = $request->user();
-        if (!$currentUser) {
+        if (! $currentUser) {
             abort(401);
         }
 
@@ -512,6 +505,7 @@ class GymMemberController extends Controller
             if ($request->wantsJson()) {
                 return response()->json(['success' => false, 'errors' => $e->errors()], 422);
             }
+
             return redirect()->back()->withErrors($e->errors())->with('error', $e->getMessage());
         } catch (UnauthorizedMemberAccessException $e) {
             abort(403, $e->getMessage());
@@ -524,7 +518,7 @@ class GymMemberController extends Controller
     public function removeTrainer(Request $request, User $user): RedirectResponse|JsonResponse
     {
         $currentUser = $request->user();
-        if (!$currentUser) {
+        if (! $currentUser) {
             abort(401);
         }
 

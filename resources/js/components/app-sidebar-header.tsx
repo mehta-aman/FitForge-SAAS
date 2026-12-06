@@ -18,7 +18,7 @@ export function AppSidebarHeader({
     const role = props.activeRole || authUser?.role || 'owner';
 
     return (
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-sidebar-border px-3 sm:px-4 md:px-6 bg-card transition-colors sticky top-0 z-20">
+        <header className="liquid-glass-bar flex h-14 shrink-0 items-center justify-between px-3 sm:px-4 md:px-6 transition-colors sticky top-0 z-20">
             {/* Left: Sidebar Toggle & Breadcrumbs */}
             <div className="flex items-center gap-2 min-w-0">
                 <SidebarTrigger

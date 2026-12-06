@@ -37,7 +37,7 @@ export function SuperAdminHeader({
     const impersonation = props.impersonation;
 
     return (
-        <header className="sticky top-0 z-30 flex flex-col bg-background/85 backdrop-blur-md border-b border-border/60 transition-all">
+        <header className="liquid-glass-bar sticky top-0 z-30 flex flex-col transition-all">
             {/* Active Impersonation Alert Banner */}
             {impersonation?.is_impersonating && (
                 <div className="bg-amber-500/15 border-b border-amber-500/30 text-amber-500 px-4 sm:px-6 py-2.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs sm:text-sm">

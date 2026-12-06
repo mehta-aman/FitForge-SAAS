@@ -2,6 +2,8 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\LoginGreetingService;
+use App\Services\TenantContext;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -53,14 +55,18 @@ class HandleInertiaRequests extends Middleware
         return [
             ...parent::share($request),
             'name' => config('app.name'),
-            'currentGym' => app(\App\Services\TenantContext::class)->getTenant(),
+            'currentGym' => app(TenantContext::class)->getTenant(),
             'auth' => [
                 'user' => $request->user(),
                 'facilities' => $request->user() && method_exists($request->user(), 'availableFacilities') ? $request->user()->availableFacilities() : [],
-                'active_facility_id' => app(\App\Services\TenantContext::class)->getTenantId(),
+                'active_facility_id' => app(TenantContext::class)->getTenantId(),
             ],
             'impersonation' => $impersonationData,
             'support_session' => $isSupportActive ? ($supportSession ?? $impersonationData) : null,
+            'loginGreeting' => fn () => app(LoginGreetingService::class)->resolvePendingGreetingPayload(
+                $request->user(),
+                app(TenantContext::class)->getTenant(),
+            ),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
     }

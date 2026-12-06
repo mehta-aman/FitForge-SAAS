@@ -4,9 +4,11 @@ namespace App\Http\Controllers\SuperAdmin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Exercise;
+use App\Services\ExerciseTaxonomyService;
 use App\Services\PlatformAuditService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -26,31 +28,31 @@ class ExerciseController extends Controller
 
         $query = Exercise::whereNull('gym_id')->latest('id');
 
-        if (!empty($search)) {
+        if (! empty($search)) {
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('equipment', 'like', "%{$search}%")
-                  ->orWhere('movement_pattern', 'like', "%{$search}%");
+                    ->orWhere('equipment', 'like', "%{$search}%")
+                    ->orWhere('movement_pattern', 'like', "%{$search}%");
             });
         }
 
-        if (!empty($muscle)) {
+        if (! empty($muscle)) {
             $query->where('muscle_group', $muscle);
         }
 
-        if (!empty($category)) {
+        if (! empty($category)) {
             $query->where('category', $category);
         }
 
-        if (!empty($equipment)) {
+        if (! empty($equipment)) {
             $query->where('equipment', $equipment);
         }
 
-        if (!empty($difficulty)) {
+        if (! empty($difficulty)) {
             $query->where('difficulty_level', $difficulty);
         }
 
-        if (!empty($status)) {
+        if (! empty($status)) {
             $query->where('status', $status);
         }
 
@@ -80,19 +82,9 @@ class ExerciseController extends Controller
             'archived_count' => Exercise::whereNull('gym_id')->where('status', 'archived')->count(),
         ];
 
-        $muscleGroups = [
-            'Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps', 'Forearms',
-            'Quads', 'Hamstrings', 'Glutes', 'Calves', 'Core', 'Cardio', 'Full Body', 'Mobility',
-        ];
-
-        $equipmentList = [
-            'Barbell', 'Dumbbell', 'Cable', 'Machine', 'Smith Machine',
-            'Kettlebell', 'Resistance Band', 'Bodyweight', 'Bench', 'Cardio Machine', 'Other',
-        ];
-
-        $categories = [
-            'Compound', 'Isolation', 'Olympic', 'Plyometric', 'Powerlifting', 'Calisthenics', 'Cardio', 'Stretching',
-        ];
+        $muscleGroups = ExerciseTaxonomyService::MUSCLE_GROUPS;
+        $equipmentList = ExerciseTaxonomyService::EQUIPMENT_LIST;
+        $categories = ExerciseTaxonomyService::CATEGORIES;
 
         return Inertia::render('super-admin/platform/exercises', [
             'exercises' => $exercises,
@@ -127,9 +119,23 @@ class ExerciseController extends Controller
             'instructions' => 'nullable|string',
             'safety_notes' => 'nullable|string',
             'video_url' => 'nullable|url|max:500',
-            'thumbnail_url' => 'nullable|url|max:500',
+            'thumbnail_url' => 'nullable|string|max:500',
+            'thumbnail' => 'nullable|file|mimes:jpeg,jpg,png,webp,gif,svg|max:5120',
             'status' => 'nullable|in:published,draft,archived',
         ]);
+
+        unset($validated['thumbnail']);
+
+        if ($request->hasFile('thumbnail')) {
+            $file = $request->file('thumbnail');
+            $ext = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $file->getClientOriginalExtension() ?: 'png')) ?: 'png';
+            $filename = 'ex_'.Str::slug($validated['name']).'_'.Str::random(10).".{$ext}";
+            $path = $file->storeAs('exercises/thumbnails', $filename, 'public');
+            $validated['thumbnail_url'] = '/storage/'.ltrim($path, '/');
+        } elseif (empty($validated['thumbnail_url'])) {
+            $synId = ExerciseTaxonomyService::FEDB_SYNONYMS[strtolower(trim($validated['name']))] ?? null;
+            $validated['thumbnail_url'] = $synId ? ExerciseTaxonomyService::fedbThumbnailForId($synId) : null;
+        }
 
         $exercise = Exercise::create([
             ...$validated,
@@ -166,12 +172,28 @@ class ExerciseController extends Controller
             'instructions' => 'nullable|string',
             'safety_notes' => 'nullable|string',
             'video_url' => 'nullable|url|max:500',
-            'thumbnail_url' => 'nullable|url|max:500',
+            'thumbnail_url' => 'nullable|string|max:500',
+            'thumbnail' => 'nullable|file|mimes:jpeg,jpg,png,webp,gif,svg|max:5120',
+            'remove_thumbnail' => 'nullable|boolean',
             'status' => 'nullable|in:published,draft,archived',
         ]);
 
-        $old = $exercise->only(['name', 'category', 'muscle_group', 'equipment', 'instructions', 'video_url', 'status']);
-        
+        unset($validated['thumbnail'], $validated['remove_thumbnail']);
+
+        if ($request->hasFile('thumbnail')) {
+            $file = $request->file('thumbnail');
+            $ext = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $file->getClientOriginalExtension() ?: 'png')) ?: 'png';
+            $filename = 'ex_'.Str::slug($validated['name']).'_'.Str::random(10).".{$ext}";
+            $path = $file->storeAs('exercises/thumbnails', $filename, 'public');
+            $validated['thumbnail_url'] = '/storage/'.ltrim($path, '/');
+        } elseif ($request->boolean('remove_thumbnail')) {
+            $validated['thumbnail_url'] = null;
+        } elseif (empty($validated['thumbnail_url'])) {
+            $validated['thumbnail_url'] = $exercise->thumbnail_url;
+        }
+
+        $old = $exercise->only(['name', 'category', 'muscle_group', 'equipment', 'instructions', 'video_url', 'thumbnail_url', 'status']);
+
         $exercise->update([
             ...$validated,
             'is_published' => ($validated['status'] ?? $exercise->status) === 'published',

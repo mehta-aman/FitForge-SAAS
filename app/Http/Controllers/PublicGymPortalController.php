@@ -9,6 +9,7 @@ use App\Models\MemberProfile;
 use App\Models\Package;
 use App\Models\User;
 use App\Services\AccessEligibilityService;
+use App\Services\MemberOnboardingService;
 use App\Services\PaymentLedgerService;
 use App\Services\PlatformAuditService;
 use App\Services\TenantContext;
@@ -51,7 +52,7 @@ class PublicGymPortalController extends Controller
                 'package_type' => $p->package_type,
                 'duration_days' => $p->duration_days,
                 'price' => (float) $p->price,
-                'price_formatted' => ($gym->currency_symbol ?? '₹') . number_format((float) $p->price, 2),
+                'price_formatted' => ($gym->currency_symbol ?? '₹').number_format((float) $p->price, 2),
                 'description' => $p->description,
                 'min_initial_required' => $this->eligibilityService->calculateRequiredInitialPayment((float) $p->price, $gym),
             ]);
@@ -121,12 +122,10 @@ class PublicGymPortalController extends Controller
             'name' => ['required', 'string', 'max:150'],
             'email' => ['required', 'string', 'email', 'max:255'],
             'password' => ['required', 'confirmed', Password::default()],
-            'phone' => ['nullable', 'string', 'max:30'],
-            'gender' => ['nullable', 'string', 'max:20'],
-            'birthdate' => ['nullable', 'date'],
             'package_id' => ['required', 'exists:packages,id'],
             'initial_deposit' => ['required', 'numeric', 'min:0'],
             'payment_method' => ['required', 'string', 'in:Cash,Card,UPI,Online'],
+            ...MemberOnboardingService::validationRules(),
         ]);
 
         $normalizedEmail = strtolower(trim((string) $validated['email']));
@@ -173,7 +172,7 @@ class PublicGymPortalController extends Controller
             // Gap B: Existing global identity enrollment requires authentication as that account
             // An unauthenticated person must never be able to associate an existing account with another gym.
             // Generic message avoids disclosing whether an account exists to unauthenticated callers.
-            if (!auth()->check() || auth()->user()->id !== $existingUser->id) {
+            if (! auth()->check() || auth()->user()->id !== $existingUser->id) {
                 throw ValidationException::withMessages([
                     'email' => 'Unable to complete registration with the provided details. Please check your information or sign in if you already have an account.',
                 ]);
@@ -189,11 +188,22 @@ class PublicGymPortalController extends Controller
 
         $user = null;
 
-        DB::transaction(function () use ($validated, $normalizedEmail, $existingUser, $gym, $package, $totalAmount, $initialDeposit, $balanceDue, $passStatus, $paymentStatus, $request, &$user) {
+        $onboarding = app(MemberOnboardingService::class);
+        $normalizedBiometrics = $onboarding->normalizePayload($validated);
+
+        DB::transaction(function () use ($validated, $normalizedEmail, $existingUser, $gym, $package, $totalAmount, $initialDeposit, $request, $onboarding, $normalizedBiometrics, &$user) {
             if ($existingUser) {
                 $user = $existingUser;
-                if ($user->gym_id === null) {
-                    $user->update(['gym_id' => $gym->id]);
+                $userUpdates = array_filter([
+                    'gym_id' => $user->gym_id === null ? $gym->id : null,
+                    'phone' => empty($user->phone) ? ($normalizedBiometrics['phone'] ?? null) : null,
+                    'gender' => empty($user->gender) ? ($normalizedBiometrics['gender'] ?? null) : null,
+                    'birthdate' => empty($user->birthdate) ? ($normalizedBiometrics['date_of_birth'] ?? null) : null,
+                    'onboarding_biometrics' => ! empty($normalizedBiometrics) ? $normalizedBiometrics : null,
+                ], static fn ($v) => $v !== null);
+
+                if (! empty($userUpdates)) {
+                    $user->update($userUpdates);
                 }
             } else {
                 // 1. Create Global User
@@ -203,32 +213,27 @@ class PublicGymPortalController extends Controller
                     'email' => $normalizedEmail,
                     'password' => Hash::make($validated['password']),
                     'role' => 'member',
-                    'phone' => $validated['phone'] ?? null,
-                    'gender' => $validated['gender'] ?? null,
-                    'birthdate' => $validated['birthdate'] ?? null,
+                    'phone' => $normalizedBiometrics['phone'] ?? null,
+                    'gender' => $normalizedBiometrics['gender'] ?? null,
+                    'birthdate' => $normalizedBiometrics['date_of_birth'] ?? null,
+                    'onboarding_biometrics' => ! empty($normalizedBiometrics) ? $normalizedBiometrics : null,
                     'status' => 'active',
                     'approval_status' => 'approved',
                 ]);
             }
 
-            // 2. Create Member Profile with unique tokens for this gym (strictly numeric FF-XXXXX member code)
+            // 2. Create Complete Member Profile & Initial Baseline Measurement Checkpoint
             $memberCode = MemberProfile::generateUniqueMemberCode($gym->id);
-            $qrToken = 'QR-' . strtoupper($gym->slug) . '-' . strtoupper(Str::random(10));
-            $gender = !empty($validated['gender']) ? strtolower(trim((string) $validated['gender'])) : null;
-            if ($gender && !in_array($gender, ['male', 'female', 'other'], true)) {
-                $gender = null;
-            }
+            $qrToken = 'QR-'.strtoupper($gym->slug).'-'.strtoupper(Str::random(10));
 
-            MemberProfile::create([
-                'gym_id' => $gym->id,
-                'user_id' => $user->id,
-                'member_code' => $memberCode,
-                'qr_checkin_token' => $qrToken,
-                'emergency_contact_phone' => $validated['phone'] ?? $user->phone ?? null,
-                'fitness_goals' => 'Strength, conditioning, and physique optimization',
-                'date_of_birth' => $validated['birthdate'] ?? $user->birthdate ?? null,
-                'gender' => $gender,
-            ]);
+            $onboarding->hydrateProfileAndMeasurement(
+                user: $user,
+                gym: $gym,
+                explicitInput: $normalizedBiometrics,
+                recordedByUserId: $user->id,
+                memberCode: $memberCode,
+                qrToken: $qrToken,
+            );
 
             // 3. Assign gym_user pivot
             DB::table('gym_user')->insert([
@@ -258,7 +263,7 @@ class PublicGymPortalController extends Controller
                 'gym_id' => $gym->id,
                 'user_id' => $user->id,
                 'package_id' => $package->id,
-                'booking_number' => 'BKG-' . strtoupper(Str::random(8)),
+                'booking_number' => 'BKG-'.strtoupper(Str::random(8)),
                 'status' => 'pending',
                 'start_date' => $today->format('Y-m-d'),
                 'expire_date' => $expireDate->format('Y-m-d'),
@@ -335,7 +340,7 @@ class PublicGymPortalController extends Controller
     public function joinSubdomain(Request $request)
     {
         $tenant = $this->tenantContext->getTenant();
-        if (!$tenant) {
+        if (! $tenant) {
             abort(404, 'Gym tenant not found.');
         }
 
@@ -348,7 +353,7 @@ class PublicGymPortalController extends Controller
     public function requestAccessSubdomain(Request $request)
     {
         $tenant = $this->tenantContext->getTenant();
-        if (!$tenant) {
+        if (! $tenant) {
             abort(404, 'Gym tenant not found.');
         }
 

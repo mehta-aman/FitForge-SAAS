@@ -121,13 +121,21 @@ export function AppSidebar() {
 
     // Check if an item is active
     const isItemActive = (item: NavSectionItem) => {
+        const pathname =
+            typeof window !== 'undefined'
+                ? window.location.pathname
+                : page.url.split('?')[0];
+
         if (item.href === '/kiosk') {
-            return window.location.pathname === '/kiosk';
+            return pathname === '/kiosk';
         }
         if (item.href.startsWith('/super-admin/')) {
-            return window.location.pathname === item.href || (item.id === 'dashboard' && window.location.pathname === '/super-admin');
+            return (
+                pathname === item.href ||
+                (item.id === 'dashboard' && pathname === '/super-admin')
+            );
         }
-        if (window.location.pathname.startsWith('/workspace') || window.location.pathname === '/dashboard') {
+        if (pathname.startsWith('/workspace') || pathname === '/dashboard') {
             return activeTab === item.id;
         }
         return false;

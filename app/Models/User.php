@@ -2,18 +2,25 @@
 
 namespace App\Models;
 
+use App\Services\TenantContext;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Laravel\Fortify\Contracts\PasskeyUser;
 use Laravel\Fortify\PasskeyAuthenticatable;
 use Laravel\Fortify\TwoFactorAuthenticatable;
+use Spatie\Permission\Contracts\Role;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\PermissionRegistrar;
 use Spatie\Permission\Traits\HasRoles;
 
 /**
@@ -36,7 +43,7 @@ use Spatie\Permission\Traits\HasRoles;
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, Notifiable, PasskeyAuthenticatable, TwoFactorAuthenticatable, HasRoles {
+    use HasFactory, HasRoles, Notifiable, PasskeyAuthenticatable, TwoFactorAuthenticatable {
         hasRole as spatieHasRole;
         roles as spatieRoles;
         permissions as spatiePermissions;
@@ -58,6 +65,9 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         'phone',
         'gender',
         'birthdate',
+        'onboarding_biometrics',
+        'last_login_at',
+        'login_count',
         'avatar_url',
         'status',
         'approval_status',
@@ -83,7 +93,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
      */
     public function setEmailAttribute($value): void
     {
-        $this->attributes['email'] = !is_null($value) ? strtolower(trim((string) $value)) : null;
+        $this->attributes['email'] = ! is_null($value) ? strtolower(trim((string) $value)) : null;
     }
 
     /**
@@ -114,7 +124,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     /**
      * Override roles() relation to invalidate cache when team context changes.
      */
-    public function roles(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    public function roles(): BelongsToMany
     {
         $this->syncSpatieTeamContext();
 
@@ -124,7 +134,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     /**
      * Override permissions() relation to invalidate cache when team context changes.
      */
-    public function permissions(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    public function permissions(): BelongsToMany
     {
         $this->syncSpatieTeamContext();
 
@@ -212,17 +222,17 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             return null;
         }
 
-        $tenantContext = app(\App\Services\TenantContext::class);
+        $tenantContext = app(TenantContext::class);
         $activeGym = $tenantContext->getTenant();
 
         // Fail-closed: No active facility context means no facility role
-        if (!$activeGym) {
+        if (! $activeGym) {
             return null;
         }
 
         // 2. Direct facility ownership: if user owns this gym tenant, verify facility membership status
         if ((int) $activeGym->owner_id === (int) $this->id) {
-            $pivotStatus = \Illuminate\Support\Facades\DB::table('gym_user')
+            $pivotStatus = DB::table('gym_user')
                 ->where('gym_id', $activeGym->id)
                 ->where('user_id', $this->id)
                 ->value('status');
@@ -236,7 +246,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         }
 
         // 3. Authoritative facility membership from gym_user pivot
-        $membership = \Illuminate\Support\Facades\DB::table('gym_user')
+        $membership = DB::table('gym_user')
             ->where('gym_id', $activeGym->id)
             ->where('user_id', $this->id)
             ->first(['role', 'status']);
@@ -251,7 +261,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         }
 
         // 4. Spatie team role fallback for active gym team
-        if (function_exists('getPermissionsTeamId') && app()->bound(\Spatie\Permission\PermissionRegistrar::class)) {
+        if (function_exists('getPermissionsTeamId') && app()->bound(PermissionRegistrar::class)) {
             $teamId = getPermissionsTeamId();
             if ($teamId === (int) $activeGym->id) {
                 if ($this->spatieHasRole('owner') || $this->spatieHasRole('gym_owner')) {
@@ -276,7 +286,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 
         // 5. Cross-tenant isolation guard:
         // If user belongs to other gyms, but NOT this active gym, fail closed immediately
-        $hasOtherMemberships = \Illuminate\Support\Facades\DB::table('gym_user')
+        $hasOtherMemberships = DB::table('gym_user')
             ->where('user_id', $this->id)
             ->where('gym_id', '!=', $activeGym->id)
             ->exists();
@@ -291,7 +301,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         }
 
         // 6. Backward compatibility strictly for testing environment
-        if (app()->environment('testing') && \App\Models\Gym::count() === 1) {
+        if (app()->environment('testing') && Gym::count() === 1) {
             return static::normalizeRole($this->attributes['role'] ?? 'member');
         }
 
@@ -314,7 +324,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     /**
      * Check if user possesses any of the specified roles in the active facility context.
      *
-     * @param array<int, string> $roles
+     * @param  array<int, string>  $roles
      */
     public function hasCurrentAnyRole(array $roles): bool
     {
@@ -347,7 +357,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         // 3. Fallback to scalar attribute ONLY in local or testing environments for backward compatibility
         if (app()->environment(['local', 'testing'])) {
             $rawRole = $this->attributes['role'] ?? null;
-            if (!empty($rawRole)) {
+            if (! empty($rawRole)) {
                 return static::normalizeRole($rawRole);
             }
         }
@@ -361,7 +371,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     public function hasRole($roles, ?string $guard = null): bool
     {
         // Handle Collection, array, or single Role/string
-        if ($roles instanceof \Illuminate\Support\Collection) {
+        if ($roles instanceof Collection) {
             $roleList = $roles->all();
         } elseif (is_array($roles)) {
             $roleList = $roles;
@@ -372,7 +382,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         // 1. Platform super admin checks evaluate globally
         if ($this->isSuperAdmin()) {
             foreach ($roleList as $r) {
-                $canonical = is_string($r) ? static::normalizeRole($r) : ($r instanceof \Spatie\Permission\Contracts\Role ? static::normalizeRole($r->name) : null);
+                $canonical = is_string($r) ? static::normalizeRole($r) : ($r instanceof Role ? static::normalizeRole($r->name) : null);
                 if ($canonical === 'super_admin') {
                     return true;
                 }
@@ -392,7 +402,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         foreach ($roleList as $r) {
             if (is_string($r)) {
                 $expanded = array_merge($expanded, static::getRoleAliases($r));
-            } elseif ($r instanceof \Spatie\Permission\Contracts\Role) {
+            } elseif ($r instanceof Role) {
                 $expanded = array_merge($expanded, static::getRoleAliases($r->name));
             }
         }
@@ -402,17 +412,17 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         $current = $this->currentRole();
         if ($current !== null) {
             $currentAliases = static::getRoleAliases($current);
-            if (!empty(array_intersect($expanded, $currentAliases))) {
+            if (! empty(array_intersect($expanded, $currentAliases))) {
                 return true;
             }
         }
 
         // 3. Spatie team-scoped role evaluation (evaluate single strings to prevent recursive array delegation)
-        if (function_exists('getPermissionsTeamId') && app()->bound(\Spatie\Permission\PermissionRegistrar::class) && getPermissionsTeamId() !== null) {
+        if (function_exists('getPermissionsTeamId') && app()->bound(PermissionRegistrar::class) && getPermissionsTeamId() !== null) {
             $teamId = getPermissionsTeamId();
 
             // Fail-closed if membership in this team/gym is suspended or pending
-            $membershipStatus = \Illuminate\Support\Facades\DB::table('gym_user')
+            $membershipStatus = DB::table('gym_user')
                 ->where('gym_id', $teamId)
                 ->where('user_id', $this->id)
                 ->value('status');
@@ -429,9 +439,9 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         }
 
         // 4. Fallback for user direct gym_id when no ambient TenantContext is bound (e.g. background jobs / post-action assertions)
-        if ($this->gym_id && (!function_exists('getPermissionsTeamId') || getPermissionsTeamId() === null)) {
+        if ($this->gym_id && (! function_exists('getPermissionsTeamId') || getPermissionsTeamId() === null)) {
             // Check gym_user pivot for direct gym membership
-            $gymUser = \Illuminate\Support\Facades\DB::table('gym_user')
+            $gymUser = DB::table('gym_user')
                 ->where('gym_id', $this->gym_id)
                 ->where('user_id', $this->id)
                 ->first(['role', 'status']);
@@ -444,7 +454,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             if ($gymUser && $gymUser->role) {
                 $canonicalGymRole = static::normalizeRole($gymUser->role);
                 $gymRoleAliases = static::getRoleAliases($canonicalGymRole);
-                if (!empty(array_intersect($expanded, $gymRoleAliases))) {
+                if (! empty(array_intersect($expanded, $gymRoleAliases))) {
                     return true;
                 }
             }
@@ -479,6 +489,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     public function isSuperAdmin(): bool
     {
         $raw = $this->attributes['role'] ?? null;
+
         return $raw === 'super_admin'
             || $raw === 'superadmin'
             || $raw === 'platform_super_admin'
@@ -493,8 +504,8 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 
     public function grantSuperAdminImpersonatePermission(): void
     {
-        $perm = \Spatie\Permission\Models\Permission::firstOrCreate(['name' => 'super_admin.impersonate', 'guard_name' => 'web']);
-        \Illuminate\Support\Facades\DB::table('model_has_permissions')->updateOrInsert([
+        $perm = Permission::firstOrCreate(['name' => 'super_admin.impersonate', 'guard_name' => 'web']);
+        DB::table('model_has_permissions')->updateOrInsert([
             'permission_id' => $perm->id,
             'model_id' => $this->id,
             'model_type' => get_class($this),
@@ -576,7 +587,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             ->get();
 
         foreach ($memberships as $m) {
-            if (!isset($seenGymIds[$m->id])) {
+            if (! isset($seenGymIds[$m->id])) {
                 $facilities[] = [
                     'id' => (int) $m->id,
                     'name' => (string) $m->name,
@@ -595,12 +606,12 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     /**
      * Relationships
      */
-    public function gym(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    public function gym(): BelongsTo
     {
         return $this->belongsTo(Gym::class, 'gym_id');
     }
 
-    public function gyms(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    public function gyms(): BelongsToMany
     {
         return $this->belongsToMany(Gym::class, 'gym_user')
             ->withPivot('role', 'status', 'joined_at')
@@ -657,7 +668,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         $memberId = $member instanceof User ? $member->id : $member;
         $facilityId = $gymId ?? $this->gym_id;
 
-        if (!$facilityId) {
+        if (! $facilityId) {
             return false;
         }
 
@@ -678,6 +689,9 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'two_factor_confirmed_at' => 'datetime',
+            'onboarding_biometrics' => 'array',
+            'last_login_at' => 'datetime',
+            'login_count' => 'integer',
         ];
     }
 }

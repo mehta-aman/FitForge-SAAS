@@ -1,8 +1,12 @@
 <?php
 
 use App\Models\Gym;
+use App\Models\Package;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Inertia\Testing\AssertableInertia;
 use Spatie\Permission\Models\Role;
 
 uses(RefreshDatabase::class);
@@ -46,6 +50,39 @@ test('prospective gym owner can submit gym application and receives pending stat
     expect($gym->owner)->not->toBeNull();
     expect($gym->owner->approval_status)->toBe('pending');
     expect($gym->owner->role)->toBe('owner');
+});
+
+test('prospective gym owner can upload facility logo and color palette during registration', function () {
+    Storage::fake('public');
+
+    $logo = UploadedFile::fake()->image('brand-logo.png', 256, 256);
+
+    $response = $this->post('/register-gym', [
+        'name' => 'Apex Brand Studio',
+        'slug' => 'apex-brand-studio',
+        'currency_symbol' => '₹',
+        'owner_name' => 'Riya Kapoor',
+        'owner_email' => 'riya@apexbrand.test',
+        'password' => 'Test@1234',
+        'password_confirmation' => 'Test@1234',
+        'brand_color' => '#0EA5E9',
+        'secondary_color' => '#0F172A',
+        'logo' => $logo,
+    ]);
+
+    $response->assertRedirect('/register-gym/confirmation?slug=apex-brand-studio');
+
+    $gym = Gym::where('slug', 'apex-brand-studio')->first();
+    expect($gym)->not->toBeNull();
+    expect($gym->brand_color)->toBe('#0EA5E9');
+    expect($gym->logo_url)->toStartWith('/storage/gyms/'.$gym->id.'/branding/logo_');
+    expect($gym->settings['brand_palette'] ?? null)->toBe([
+        'primary' => '#0EA5E9',
+        'secondary' => '#0F172A',
+    ]);
+
+    $storedPath = ltrim(str_replace('/storage/', '', (string) $gym->logo_url), '/');
+    Storage::disk('public')->assertExists($storedPath);
 });
 
 test('duplicate slug or email is rejected during gym registration', function () {
@@ -181,7 +218,7 @@ test('approving gym provisions turnkey packages, workouts, and rotating qr token
     expect($gym->qr_token)->not->toBeEmpty();
 
     // Check packages seeded for new tenant
-    $packages = \App\Models\Package::withoutTenant()->where('gym_id', $gym->id)->get();
+    $packages = Package::withoutTenant()->where('gym_id', $gym->id)->get();
     expect($packages->count())->toBeGreaterThanOrEqual(3);
     expect($packages->pluck('package_name'))->toContain('Basic Monthly Floor Pass', 'Quarterly Transformation Pass', 'Elite Annual VIP Membership');
 });
@@ -201,7 +238,7 @@ test('super admin can switch tenant context on dashboard via audited support ses
 
     $res = $this->actingAs($this->superAdmin)->get('/dashboard');
     $res->assertOk();
-    $res->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+    $res->assertInertia(fn (AssertableInertia $page) => $page
         ->where('liveDatabase.gym.id', $altGym->id)
         ->where('liveDatabase.gym.name', 'Secondary Arena')
     );

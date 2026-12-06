@@ -16,6 +16,7 @@ use App\Models\WorkoutSplit;
 use App\Modules\Member\Contracts\MemberServiceInterface;
 use App\Modules\Member\Exceptions\UnauthorizedMemberAccessException;
 use App\Modules\Member\Policies\MemberPolicy;
+use App\Services\MemberOnboardingService;
 use App\Services\PlatformAuditService;
 use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -30,7 +31,7 @@ class MemberService implements MemberServiceInterface
 
     public function __construct(?MemberPolicy $policy = null)
     {
-        $this->policy = $policy ?? new MemberPolicy();
+        $this->policy = $policy ?? new MemberPolicy;
     }
 
     /**
@@ -41,7 +42,7 @@ class MemberService implements MemberServiceInterface
         return User::where('id', $userId)
             ->where(function ($q) use ($gym) {
                 $q->where('gym_id', $gym->id)
-                  ->orWhereHas('gyms', fn ($gQ) => $gQ->where('gyms.id', $gym->id));
+                    ->orWhereHas('gyms', fn ($gQ) => $gQ->where('gyms.id', $gym->id));
             })
             ->first();
     }
@@ -59,12 +60,12 @@ class MemberService implements MemberServiceInterface
     /**
      * Update or create a member's profile within a facility context.
      *
-     * @param array<string, mixed> $data
+     * @param  array<string, mixed>  $data
      */
     public function updateMemberProfile(User $member, Gym $gym, array $data): MemberProfile
     {
         $memberCode = $data['member_code'] ?? null;
-        if (!$memberCode) {
+        if (! $memberCode) {
             $existing = MemberProfile::where('gym_id', $gym->id)
                 ->where('user_id', $member->id)
                 ->first();
@@ -87,18 +88,18 @@ class MemberService implements MemberServiceInterface
     /**
      * Register a new member or safely link an existing verified global identity to this facility.
      *
-     * @param array<string, mixed> $userData
-     * @param array<string, mixed> $profileData
+     * @param  array<string, mixed>  $userData
+     * @param  array<string, mixed>  $profileData
      * @return array<string, mixed>
      */
     public function registerMember(Gym $gym, array $userData, array $profileData = [], ?User $actor = null): array
     {
-        if ($actor && !$this->policy->create($actor, $gym)) {
+        if ($actor && ! $this->policy->create($actor, $gym)) {
             throw new UnauthorizedMemberAccessException('Unauthorized: Only facility owners and managers can register members.');
         }
 
         $email = strtolower(trim((string) ($userData['email'] ?? '')));
-        if (empty($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        if (empty($email) || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
             throw ValidationException::withMessages([
                 'email' => ['A valid email address is required.'],
             ]);
@@ -173,6 +174,9 @@ class MemberService implements MemberServiceInterface
                 'name' => $name,
                 'email' => $email,
                 'phone' => $phone ?: null,
+                'gender' => $userData['gender'] ?? ($profileData['gender'] ?? null),
+                'birthdate' => $userData['birthdate'] ?? ($profileData['date_of_birth'] ?? null),
+                'onboarding_biometrics' => $userData['onboarding_biometrics'] ?? null,
                 'password' => Hash::make($userData['password'] ?? 'welcome@123'),
                 'role' => 'member',
                 'status' => $userStatus,
@@ -201,10 +205,10 @@ class MemberService implements MemberServiceInterface
         }, null, false);
 
         // Member Profile (Strictly numeric FF-XXXXX member code for turnstile keypad compatibility)
-        $memberCode = !empty($profileData['member_code'])
+        $memberCode = ! empty($profileData['member_code'])
             ? $profileData['member_code']
             : MemberProfile::generateUniqueMemberCode($gym->id);
-        $qrToken = 'qr_' . Str::random(24);
+        $qrToken = 'qr_'.Str::random(24);
 
         $nameParts = preg_split('/\s+/', trim($name), 2);
         $profile = MemberProfile::updateOrCreate(
@@ -235,6 +239,16 @@ class MemberService implements MemberServiceInterface
             ]
         );
 
+        // Persist baseline Measurement checkpoint for matrices & nutrition tracking
+        $onboarding = app(MemberOnboardingService::class);
+        $normalizedMetrics = $onboarding->normalizePayload($profileData);
+        $onboarding->createInitialMeasurementIfPresent(
+            user: $member,
+            gym: $gym,
+            merged: $normalizedMetrics,
+            recordedByUserId: $actor?->id ?? $member->id,
+        );
+
         PlatformAuditService::log(
             action: 'member.registered',
             gymId: $gym->id,
@@ -244,7 +258,7 @@ class MemberService implements MemberServiceInterface
                 'status' => $targetStatus,
                 'is_existing_identity' => $isExisting,
             ],
-            reason: "Member registered by " . ($actor ? "{$actor->name} ({$actor->role})" : "self-registration")
+            reason: 'Member registered by '.($actor ? "{$actor->name} ({$actor->role})" : 'self-registration')
         );
 
         return [
@@ -260,7 +274,7 @@ class MemberService implements MemberServiceInterface
      */
     public function approveMember(User $member, Gym $gym, User $actor, ?int $packageId = null, ?string $startDate = null, ?string $paymentStatus = 'unpaid', ?string $notes = null): bool
     {
-        if (!$this->policy->approve($actor, $member, $gym)) {
+        if (! $this->policy->approve($actor, $member, $gym)) {
             throw new UnauthorizedMemberAccessException('Unauthorized: Only facility owners and managers can approve members.');
         }
 
@@ -269,13 +283,13 @@ class MemberService implements MemberServiceInterface
         if ($packageId) {
             $package = Package::withoutTenant()->where('gym_id', $gym->id)->find($packageId);
         }
-        if (!$package) {
+        if (! $package) {
             $requestedPackageId = DB::table('gym_user')->where('gym_id', $gym->id)->where('user_id', $member->id)->value('package_id');
             if ($requestedPackageId) {
                 $package = Package::withoutTenant()->where('gym_id', $gym->id)->find($requestedPackageId);
             }
         }
-        if (!$package) {
+        if (! $package) {
             $package = Package::withoutTenant()->where('gym_id', $gym->id)->where('status', 'active')->first();
         }
 
@@ -303,9 +317,9 @@ class MemberService implements MemberServiceInterface
             ->where('user_id', $member->id)
             ->first();
 
-        if (!$profile) {
+        if (! $profile) {
             $memberCode = MemberProfile::generateUniqueMemberCode($gym->id);
-            $qrToken = 'QR-' . strtoupper(Str::slug($gym->slug ?? 'GYM')) . '-' . strtoupper(Str::random(10));
+            $qrToken = 'QR-'.strtoupper(Str::slug($gym->slug ?? 'GYM')).'-'.strtoupper(Str::random(10));
             MemberProfile::create([
                 'gym_id' => $gym->id,
                 'user_id' => $member->id,
@@ -352,7 +366,7 @@ class MemberService implements MemberServiceInterface
                     'gym_id' => $gym->id,
                     'user_id' => $member->id,
                     'package_id' => $package->id,
-                    'booking_number' => 'BKG-' . strtoupper(Str::random(8)),
+                    'booking_number' => 'BKG-'.strtoupper(Str::random(8)),
                     'status' => 'active',
                     'start_date' => $effectiveStart->toDateString(),
                     'expire_date' => $expireDate->toDateString(),
@@ -389,7 +403,7 @@ class MemberService implements MemberServiceInterface
      */
     public function rejectMember(User $member, Gym $gym, User $actor, ?string $reason = null): bool
     {
-        if (!$this->policy->reject($actor, $member, $gym)) {
+        if (! $this->policy->reject($actor, $member, $gym)) {
             throw new UnauthorizedMemberAccessException('Unauthorized: Only facility owners and managers can reject member applications.');
         }
 
@@ -423,12 +437,12 @@ class MemberService implements MemberServiceInterface
      */
     public function updateMemberStatus(User $member, Gym $gym, string $status, User $actor, ?string $reason = null): bool
     {
-        if (!$this->policy->updateStatus($actor, $member, $gym)) {
+        if (! $this->policy->updateStatus($actor, $member, $gym)) {
             throw new UnauthorizedMemberAccessException('Unauthorized: Only facility owners and managers can modify member status.');
         }
 
         $validStatuses = ['approved', 'active', 'inactive', 'suspended', 'rejected', 'pending'];
-        if (!in_array($status, $validStatuses, true)) {
+        if (! in_array($status, $validStatuses, true)) {
             throw ValidationException::withMessages([
                 'status' => ["Invalid membership status '{$status}'."],
             ]);
@@ -476,7 +490,7 @@ class MemberService implements MemberServiceInterface
         }
 
         if ((int) $member->gym_id === (int) $gym->id) {
-            return ($member->status === 'active' && $member->approval_status === 'approved');
+            return $member->status === 'active' && $member->approval_status === 'approved';
         }
 
         return false;
@@ -485,47 +499,47 @@ class MemberService implements MemberServiceInterface
     /**
      * Query facility members, strictly scoped to the active tenant gym.
      *
-     * @param array<string, mixed> $filters
+     * @param  array<string, mixed>  $filters
      */
     public function getGymMembers(Gym $gym, array $filters = []): LengthAwarePaginator
     {
         $query = User::where(function ($q) use ($gym) {
             $q->where('gym_id', $gym->id)
-              ->orWhereHas('gyms', fn ($gQ) => $gQ->where('gyms.id', $gym->id));
+                ->orWhereHas('gyms', fn ($gQ) => $gQ->where('gyms.id', $gym->id));
         })
-        ->where(function ($q) use ($gym) {
-            $q->where('role', 'member')
-              ->orWhereExists(function ($sub) use ($gym) {
-                  $sub->select(DB::raw(1))
-                      ->from('gym_user')
-                      ->whereColumn('gym_user.user_id', 'users.id')
-                      ->where('gym_user.gym_id', $gym->id)
-                      ->where('gym_user.role', 'member');
-              });
-        })
-        ->with([
-            'memberProfile' => fn ($pQ) => $pQ->where('gym_id', $gym->id),
-            'bookings' => fn ($bQ) => $bQ->where('gym_id', $gym->id)->with('package'),
-            'memberAssignment' => fn ($aQ) => $aQ->where('gym_id', $gym->id)->with('trainer'),
-        ]);
+            ->where(function ($q) use ($gym) {
+                $q->where('role', 'member')
+                    ->orWhereExists(function ($sub) use ($gym) {
+                        $sub->select(DB::raw(1))
+                            ->from('gym_user')
+                            ->whereColumn('gym_user.user_id', 'users.id')
+                            ->where('gym_user.gym_id', $gym->id)
+                            ->where('gym_user.role', 'member');
+                    });
+            })
+            ->with([
+                'memberProfile' => fn ($pQ) => $pQ->where('gym_id', $gym->id),
+                'bookings' => fn ($bQ) => $bQ->where('gym_id', $gym->id)->with('package'),
+                'memberAssignment' => fn ($aQ) => $aQ->where('gym_id', $gym->id)->with('trainer'),
+            ]);
 
-        if (!empty($filters['search'])) {
+        if (! empty($filters['search'])) {
             $search = $filters['search'];
             $query->where(function ($q) use ($search, $gym) {
                 $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('email', 'like', "%{$search}%")
-                  ->orWhere('phone', 'like', "%{$search}%")
-                  ->orWhereExists(function ($sub) use ($search, $gym) {
-                      $sub->select(DB::raw(1))
-                          ->from('member_profiles')
-                          ->whereColumn('member_profiles.user_id', 'users.id')
-                          ->where('member_profiles.gym_id', $gym->id)
-                          ->where('member_profiles.member_code', 'like', "%{$search}%");
-                  });
+                    ->orWhere('email', 'like', "%{$search}%")
+                    ->orWhere('phone', 'like', "%{$search}%")
+                    ->orWhereExists(function ($sub) use ($search, $gym) {
+                        $sub->select(DB::raw(1))
+                            ->from('member_profiles')
+                            ->whereColumn('member_profiles.user_id', 'users.id')
+                            ->where('member_profiles.gym_id', $gym->id)
+                            ->where('member_profiles.member_code', 'like', "%{$search}%");
+                    });
             });
         }
 
-        if (!empty($filters['status']) && $filters['status'] !== 'all') {
+        if (! empty($filters['status']) && $filters['status'] !== 'all') {
             $status = $filters['status'];
             $query->whereExists(function ($sub) use ($status, $gym) {
                 $sub->select(DB::raw(1))
@@ -536,7 +550,7 @@ class MemberService implements MemberServiceInterface
             });
         }
 
-        if (!empty($filters['trainer_id'])) {
+        if (! empty($filters['trainer_id'])) {
             $trainerId = (int) $filters['trainer_id'];
             $query->whereExists(function ($sub) use ($trainerId, $gym) {
                 $sub->select(DB::raw(1))
@@ -565,7 +579,7 @@ class MemberService implements MemberServiceInterface
      */
     public function getMemberDetails(User $member, Gym $gym, User $actor): array
     {
-        if (!$this->canAccessMember($actor, $member, $gym)) {
+        if (! $this->canAccessMember($actor, $member, $gym)) {
             throw new UnauthorizedMemberAccessException('Unauthorized: You cannot access this member record.');
         }
 
@@ -575,12 +589,12 @@ class MemberService implements MemberServiceInterface
             ->where('user_id', $member->id)
             ->first();
 
-        if (!$profile) {
+        if (! $profile) {
             $profile = MemberProfile::withoutTenant()->create([
                 'gym_id' => $gym->id,
                 'user_id' => $member->id,
                 'member_code' => MemberProfile::generateUniqueMemberCode($gym->id),
-                'qr_checkin_token' => 'qr_' . Str::random(24),
+                'qr_checkin_token' => 'qr_'.Str::random(24),
                 'first_name' => $nameParts[0] ?? $member->name,
                 'last_name' => $nameParts[1] ?? null,
                 'gender' => $member->gender ?? 'male',
@@ -625,7 +639,7 @@ class MemberService implements MemberServiceInterface
             ->get();
 
         $lastAttendance = $recentAttendances->first();
-        $currentlyOnFloor = $recentAttendances->contains(fn ($a) => $a->status === 'active_on_floor' && !$a->check_out_time);
+        $currentlyOnFloor = $recentAttendances->contains(fn ($a) => $a->status === 'active_on_floor' && ! $a->check_out_time);
 
         $workoutCount = Workout::where('gym_id', $gym->id)
             ->where('user_id', $member->id)
@@ -699,7 +713,7 @@ class MemberService implements MemberServiceInterface
             ],
             'profile' => [
                 'id' => $profile?->id,
-                'member_code' => $profile?->member_code ?? ('FF-' . str_pad((string) $member->id, 5, '0', STR_PAD_LEFT)),
+                'member_code' => $profile?->member_code ?? ('FF-'.str_pad((string) $member->id, 5, '0', STR_PAD_LEFT)),
                 'qr_token' => $profile?->qr_checkin_token,
                 'first_name' => $profile?->first_name,
                 'last_name' => $profile?->last_name,
@@ -788,7 +802,7 @@ class MemberService implements MemberServiceInterface
      */
     public function assignTrainer(User $actor, User $trainer, User $member, Gym $gym): TrainerMemberAssignment
     {
-        if (!$this->policy->assignTrainer($actor, $member, $gym)) {
+        if (! $this->policy->assignTrainer($actor, $member, $gym)) {
             throw new UnauthorizedMemberAccessException('Unauthorized: Only facility owners and managers can assign trainers.');
         }
 
@@ -796,7 +810,7 @@ class MemberService implements MemberServiceInterface
         $trainerBelongs = (int) $trainer->gym_id === (int) $gym->id
             || DB::table('gym_user')->where('gym_id', $gym->id)->where('user_id', $trainer->id)->where('role', 'trainer')->exists();
 
-        if (!$trainerBelongs) {
+        if (! $trainerBelongs) {
             throw ValidationException::withMessages([
                 'trainer_id' => ['Target trainer is not affiliated with this facility.'],
             ]);
@@ -806,7 +820,7 @@ class MemberService implements MemberServiceInterface
         $memberBelongs = (int) $member->gym_id === (int) $gym->id
             || DB::table('gym_user')->where('gym_id', $gym->id)->where('user_id', $member->id)->exists();
 
-        if (!$memberBelongs) {
+        if (! $memberBelongs) {
             throw ValidationException::withMessages([
                 'member_id' => ['Target member is not affiliated with this facility.'],
             ]);
@@ -821,7 +835,7 @@ class MemberService implements MemberServiceInterface
 
         // Block non-manager trainers from assigning themselves
         $actorRole = DB::table('gym_user')->where('gym_id', $gym->id)->where('user_id', $actor->id)->value('role') ?? $actor->role;
-        if (!in_array($actorRole, ['owner', 'gym_owner', 'manager', 'gym_manager', 'admin'], true) && !$actor->isSuperAdmin()) {
+        if (! in_array($actorRole, ['owner', 'gym_owner', 'manager', 'gym_manager', 'admin'], true) && ! $actor->isSuperAdmin()) {
             throw new UnauthorizedMemberAccessException('Unauthorized: Trainers cannot self-assign athlete rosters.');
         }
 
@@ -855,7 +869,7 @@ class MemberService implements MemberServiceInterface
      */
     public function removeTrainer(User $actor, User $member, Gym $gym): bool
     {
-        if (!$this->policy->assignTrainer($actor, $member, $gym)) {
+        if (! $this->policy->assignTrainer($actor, $member, $gym)) {
             throw new UnauthorizedMemberAccessException('Unauthorized: Only facility owners and managers can modify trainer assignments.');
         }
 

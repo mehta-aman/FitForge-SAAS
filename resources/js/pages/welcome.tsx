@@ -1,35 +1,27 @@
 import React, { useState } from 'react';
 import { Head, Link, usePage } from '@inertiajs/react';
-import { GlassCard } from '@/components/ui/glass-card';
-import { SquircleButton } from '@/components/ui/squircle-button';
-import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { BrandLogo } from '@/components/brand-logo';
-import { BRAND_SLOGAN } from '@/config/brand';
-import { PageTransition, ScrollReveal, StaggerContainer, StaggerItem } from '@/components/ui/animated';
 import {
-    Dumbbell,
-    Sparkles,
-    Shield,
-    QrCode,
-    Users,
-    CheckCircle2,
-    Clock,
-    Building2,
+    PageTransition,
+    ScrollReveal,
+    StaggerContainer,
+    StaggerItem,
+} from '@/components/ui/animated';
+import { ThemeToggle } from '@/components/ui/theme-toggle';
+import { BRAND_SLOGAN } from '@/config/brand';
+import {
     ArrowRight,
-    Activity,
-    CreditCard,
-    Layers,
-    MonitorPlay,
-    Lock,
-    Scale,
-    TrendingUp,
-    Zap,
-    Flame,
     Calculator,
     Check,
+    Dumbbell,
+    Flame,
     Globe,
-    ChevronRight,
-    ExternalLink,
+    Layers,
+    Lock,
+    MonitorPlay,
+    QrCode,
+    Shield,
+    Sparkles,
 } from 'lucide-react';
 
 interface SaasPlan {
@@ -49,8 +41,15 @@ interface Props {
     saasPlans?: SaasPlan[];
 }
 
+/**
+ * FitForge SaaS Platform Landing Page.
+ * Styled in the Apple Liquid Glass + FitForge Racing Red (#F01824) design system
+ * matching the authentication and gym onboarding experience.
+ */
 export default function Welcome({ saasPlans = [] }: Props) {
-    const { auth } = usePage().props as any;
+    const { auth } = usePage().props as {
+        auth?: { user?: unknown } | null;
+    };
 
     // Currency toggle for SaaS pricing plans
     const [currency, setCurrency] = useState<'INR' | 'USD'>('INR');
@@ -75,7 +74,8 @@ export default function Welcome({ saasPlans = [] }: Props) {
             price_usd: '$49',
             period: '/ month',
             popular: false,
-            description: 'Essential gym management system for independent fitness clubs and boutique studios.',
+            description:
+                'Essential gym management system for independent fitness clubs and boutique studios.',
             features: [
                 'Up to 200 active gym members',
                 'Contactless QR reception kiosk station',
@@ -95,7 +95,8 @@ export default function Welcome({ saasPlans = [] }: Props) {
             price_usd: '$99',
             period: '/ month',
             popular: true,
-            description: 'Complete gym operating system with RBAC shields, advanced lifecycle automation, and custom subdomain.',
+            description:
+                'Complete gym operating system with RBAC shields, advanced lifecycle automation, and custom subdomain.',
             features: [
                 'Up to 750 active gym members',
                 'Dedicated cloud subdomain ({your-gym}.fitforge.com)',
@@ -117,7 +118,8 @@ export default function Welcome({ saasPlans = [] }: Props) {
             price_usd: '$199',
             period: '/ month',
             popular: false,
-            description: 'For gym chains, franchise networks, and high-volume fitness complexes requiring custom domains.',
+            description:
+                'For gym chains, franchise networks, and high-volume fitness complexes requiring custom domains.',
             features: [
                 'Unlimited active gym members & facilities',
                 'Custom apex domain SSL support (gym.yourbrand.com)',
@@ -135,31 +137,42 @@ export default function Welcome({ saasPlans = [] }: Props) {
     const activePlans = saasPlans.length > 0 ? saasPlans : fallbackSaasPlans;
 
     return (
-        <PageTransition className="min-h-screen bg-background text-foreground antialiased selection:bg-amber-500 selection:text-slate-950 flex flex-col">
+        <div className="relative flex min-h-screen flex-col overflow-x-clip bg-[#EDEDEF] text-foreground antialiased selection:bg-brand-red/20 selection:text-foreground dark:bg-[#080808]">
             <Head title="FitForge SaaS — The Operating System for Modern Gyms & Athletic Clubs" />
 
-            {/* Top Navigation Bar */}
-            <header className="sticky top-0 z-40 w-full border-b border-border/80 bg-background/80 backdrop-blur-xl transition-all">
-                <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
+            {/* Atmospheric Refractive Canvas Behind Liquid Glass Surfaces */}
+            <div
+                aria-hidden="true"
+                className="pointer-events-none fixed inset-0 overflow-hidden"
+            >
+                <div className="absolute -top-48 left-1/2 h-[540px] w-[860px] -translate-x-1/2 rounded-full bg-[radial-gradient(circle,rgba(240,24,36,0.22)_0%,rgba(201,16,27,0.08)_45%,transparent_72%)] blur-3xl dark:bg-[radial-gradient(circle,rgba(240,24,36,0.28)_0%,rgba(201,16,27,0.1)_45%,transparent_72%)]" />
+                <div className="absolute top-1/3 -left-36 h-[420px] w-[420px] rounded-full bg-[radial-gradient(circle,rgba(240,24,36,0.12)_0%,transparent_70%)] blur-3xl dark:bg-[radial-gradient(circle,rgba(240,24,36,0.16)_0%,transparent_70%)]" />
+                <div className="absolute top-2/3 -right-28 h-[460px] w-[460px] rounded-full bg-[radial-gradient(circle,rgba(191,192,194,0.34)_0%,transparent_70%)] blur-3xl dark:bg-[radial-gradient(circle,rgba(255,255,255,0.06)_0%,transparent_70%)]" />
+                <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(0,0,0,0.026)_1px,transparent_1px),linear-gradient(to_bottom,rgba(0,0,0,0.026)_1px,transparent_1px)] [mask-image:radial-gradient(ellipse_at_center,black_30%,transparent_80%)] bg-[size:44px_44px] dark:bg-[linear-gradient(to_right,rgba(255,255,255,0.032)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.032)_1px,transparent_1px)]" />
+            </div>
+
+            {/* Fixed Floating Apple Liquid Glass Navigation Bar (outside transformed containers so it stays viewport-locked) */}
+            <header className="fixed inset-x-0 top-3 z-50 mx-auto w-full max-w-7xl px-3 sm:top-4 sm:px-6 lg:px-8">
+                <div className="liquid-glass-nav flex h-16 items-center justify-between rounded-full px-4 transition-all sm:h-[70px] sm:px-6">
                     {/* Brand Identity */}
                     <div className="flex items-center gap-3">
-                        <Link href="/" className="flex items-center gap-2.5 group">
+                        <Link href="/" className="group flex items-center gap-2.5">
                             {/* Desktop: Horizontal Primary Logo */}
                             <BrandLogo
                                 variant="primary"
                                 size="md"
-                                className="h-9 w-auto hidden sm:block"
+                                className="hidden h-8 w-auto transition-opacity group-hover:opacity-90 sm:block sm:h-9"
                                 priority
                             />
                             {/* Mobile: Standalone F Symbol */}
-                            <div className="flex sm:hidden items-center gap-2">
+                            <div className="flex items-center gap-2 sm:hidden">
                                 <BrandLogo
                                     variant="symbol"
                                     size="sm"
                                     className="h-8 w-auto shrink-0"
                                     priority
                                 />
-                                <span className="text-base font-black tracking-tight text-foreground font-mono">
+                                <span className="font-mono text-base font-black tracking-tight text-foreground">
                                     FITFORGE
                                 </span>
                             </div>
@@ -167,38 +180,66 @@ export default function Welcome({ saasPlans = [] }: Props) {
                     </div>
 
                     {/* Navigation Links */}
-                    <nav className="hidden md:flex items-center gap-6 text-xs font-semibold text-muted-foreground">
-                        <a href="#features" className="hover:text-foreground transition-colors">Features</a>
-                        <a href="#engines" className="hover:text-foreground transition-colors">Software Engines</a>
-                        <a href="#pricing" className="hover:text-foreground transition-colors">SaaS Pricing</a>
-                        <a href="#roi" className="hover:text-foreground transition-colors">ROI Calculator</a>
-                        <Link href="/kiosk" className="hover:text-amber-500 flex items-center gap-1 transition-colors">
-                            <MonitorPlay className="h-3.5 w-3.5" />
+                    <nav className="hidden items-center gap-1.5 text-[13px] font-semibold text-muted-foreground md:flex">
+                        <a
+                            href="#features"
+                            className="rounded-full px-3.5 py-2 transition-all hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.08]"
+                        >
+                            Features
+                        </a>
+                        <a
+                            href="#engines"
+                            className="rounded-full px-3.5 py-2 transition-all hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.08]"
+                        >
+                            Software Engines
+                        </a>
+                        <a
+                            href="#pricing"
+                            className="rounded-full px-3.5 py-2 transition-all hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.08]"
+                        >
+                            SaaS Pricing
+                        </a>
+                        <a
+                            href="#roi"
+                            className="rounded-full px-3.5 py-2 transition-all hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.08]"
+                        >
+                            ROI Calculator
+                        </a>
+                        <Link
+                            href="/kiosk"
+                            className="flex items-center gap-1.5 rounded-full px-3.5 py-2 transition-all hover:bg-brand-red/10 hover:text-brand-red"
+                        >
+                            <MonitorPlay className="h-4 w-4" />
                             <span>Kiosk Demo</span>
                         </Link>
                     </nav>
 
                     {/* Action Buttons */}
-                    <div className="flex items-center gap-3">
-                        <ThemeToggle />
+                    <div className="flex items-center gap-2.5 sm:gap-3">
+                        <ThemeToggle variant="compact" />
 
                         {auth?.user ? (
                             <Link href="/dashboard">
-                                <SquircleButton variant="gold" size="sm" icon={ArrowRight}>
-                                    Open Console
-                                </SquircleButton>
+                                <span className="liquid-red-button inline-flex h-10 items-center gap-1.5 rounded-full px-5 text-[13px] font-bold">
+                                    <span>Open Console</span>
+                                    <ArrowRight className="h-3.5 w-3.5" />
+                                </span>
                             </Link>
                         ) : (
                             <div className="flex items-center gap-2">
                                 <Link href="/login">
-                                    <SquircleButton variant="outline" size="sm" className="text-xs border-white/15">
+                                    <span className="liquid-glass-pill inline-flex h-10 items-center rounded-full px-4 text-[13px] font-semibold text-foreground transition-colors hover:border-brand-red/40 hover:text-brand-red">
                                         Owner Login
-                                    </SquircleButton>
+                                    </span>
                                 </Link>
-                                <Link href="/register-gym" className="hidden sm:inline-flex">
-                                    <SquircleButton variant="gold" size="sm" icon={Sparkles}>
-                                        Register Gym
-                                    </SquircleButton>
+                                <Link
+                                    href="/register-gym"
+                                    className="hidden sm:inline-flex"
+                                >
+                                    <span className="liquid-red-button inline-flex h-10 items-center gap-1.5 rounded-full px-5 text-[13px] font-bold">
+                                        <Sparkles className="h-3.5 w-3.5" />
+                                        <span>Register Gym</span>
+                                    </span>
                                 </Link>
                             </div>
                         )}
@@ -206,83 +247,124 @@ export default function Welcome({ saasPlans = [] }: Props) {
                 </div>
             </header>
 
-            {/* HERO SECTION */}
-            <section className="relative overflow-hidden pt-12 pb-20 sm:pt-20 sm:pb-28">
-                <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_80%_60%_at_50%_-20%,rgba(245,158,11,0.15),transparent)]" />
-                <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_60%_40%_at_80%_60%,rgba(6,182,212,0.08),transparent)]" />
-
-                <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 text-center space-y-8">
+            <PageTransition className="flex flex-1 flex-col">
+                {/* HERO SECTION */}
+            <section className="relative z-10 overflow-hidden pt-28 pb-20 sm:pt-32 sm:pb-28">
+                <div className="mx-auto max-w-7xl space-y-8 px-4 text-center sm:px-6 lg:px-8">
                     <ScrollReveal direction="down" distance={15}>
-                        <div className="flex flex-col items-center gap-3">
+                        <div className="flex flex-col items-center gap-3.5">
                             <BrandLogo
                                 variant="symbol"
                                 size="lg"
-                                className="h-14 sm:h-16 w-auto opacity-95 transition-transform hover:scale-105 drop-shadow-md"
+                                className="h-14 w-auto opacity-95 drop-shadow-md transition-transform duration-200 hover:scale-105 sm:h-16"
                                 priority
                             />
-                            <div className="badge-athletic badge-athletic-gold shadow-sm animate-in fade-in duration-500">
-                                <Sparkles className="h-3.5 w-3.5 text-brand-gold animate-pulse" />
-                                <span>Commercial Multi-Tenant Gym Management Platform</span>
-                                <span className="h-1 w-1 rounded-full bg-brand-gold" />
-                                <span className="text-foreground">Laravel 13 &middot; React 19 &middot; Glass UI</span>
+                            <div className="liquid-glass-pill inline-flex flex-wrap items-center justify-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold text-foreground shadow-sm">
+                                <Sparkles className="h-3.5 w-3.5 animate-pulse text-brand-red" />
+                                <span>
+                                    Commercial Multi-Tenant Gym Management
+                                    Platform
+                                </span>
+                                <span className="h-1 w-1 rounded-full bg-brand-red" />
+                                <span className="text-muted-foreground">
+                                    Laravel 13 &middot; React 19 &middot; Glass
+                                    UI
+                                </span>
                             </div>
                         </div>
                     </ScrollReveal>
 
                     <ScrollReveal delay={0.1}>
-                        <h1 className="mx-auto max-w-4xl type-hero">
-                            The Operating System for Modern Gyms, Athletic Clubs & Chains.
+                        <h1 className="type-hero mx-auto max-w-4xl">
+                            The Operating System for Modern Gyms, Athletic Clubs
+                            &amp; Chains.
                         </h1>
                     </ScrollReveal>
 
                     <ScrollReveal delay={0.2}>
-                        <p className="mx-auto max-w-2xl type-lead">
-                            Unified reception QR kiosk stations, 430+ exercise routine builders, Apple iOS glass member passes, and bulletproof multi-tenant financial shields. Built to eliminate desk chaos and recover lost dues.
+                        <p className="type-lead mx-auto max-w-2xl">
+                            Unified reception QR kiosk stations, 430+ exercise
+                            routine builders, Apple iOS glass member passes, and
+                            bulletproof multi-tenant financial shields. Built to
+                            eliminate desk chaos and recover lost dues.
                         </p>
                     </ScrollReveal>
 
                     <ScrollReveal delay={0.25}>
-                        <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-                            <Link href="/register-gym" className="w-full sm:w-auto">
-                                <SquircleButton variant="gold" size="lg" className="w-full text-sm font-bold shadow-lg shadow-amber-500/20" icon={ArrowRight}>
-                                    Start 14-Day Free Trial
-                                </SquircleButton>
+                        <div className="flex flex-col items-center justify-center gap-3 pt-2 sm:flex-row">
+                            <Link
+                                href="/register-gym"
+                                className="w-full sm:w-auto"
+                            >
+                                <span className="liquid-red-button inline-flex h-12 w-full items-center justify-center gap-2 rounded-[14px] px-6 text-sm font-bold sm:w-auto">
+                                    <span>Start 14-Day Free Trial</span>
+                                    <ArrowRight className="h-4 w-4" />
+                                </span>
                             </Link>
                             <Link href="/kiosk" className="w-full sm:w-auto">
-                                <SquircleButton variant="glass" size="lg" className="w-full text-sm" icon={MonitorPlay}>
-                                    Live Reception Kiosk Demo
-                                </SquircleButton>
+                                <span className="liquid-glass-subtle inline-flex h-12 w-full items-center justify-center gap-2 rounded-[14px] px-5 text-sm font-semibold text-foreground transition-all hover:border-brand-red/35 hover:text-brand-red sm:w-auto">
+                                    <MonitorPlay className="h-4 w-4 text-brand-red" />
+                                    <span>Live Reception Kiosk Demo</span>
+                                </span>
                             </Link>
                             <Link href="/login" className="w-full sm:w-auto">
-                                <SquircleButton variant="outline" size="lg" className="w-full text-sm border-white/15" icon={Lock}>
-                                    Gym Owner Console
-                                </SquircleButton>
+                                <span className="liquid-glass-pill inline-flex h-12 w-full items-center justify-center gap-2 rounded-[14px] px-5 text-sm font-semibold text-foreground transition-all hover:border-brand-red/35 sm:w-auto">
+                                    <Lock className="h-4 w-4 text-muted-foreground" />
+                                    <span>Gym Owner Console</span>
+                                </span>
                             </Link>
                         </div>
                     </ScrollReveal>
 
                     {/* Telemetry Badges */}
                     <ScrollReveal delay={0.35}>
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 max-w-3xl mx-auto pt-6 text-left">
-                            <div className="p-3.5 squircle-md bg-muted/40 border border-border/60 hover:border-brand-gold/30 transition-colors">
-                                <div className="type-caption">Kiosk Reliability</div>
-                                <div className="text-lg type-metric text-emerald-500 mt-0.5">99.98%</div>
-                                <div className="type-kicker">Contactless entry</div>
+                        <div
+                            id="features"
+                            className="mx-auto grid max-w-3xl grid-cols-2 gap-3 pt-6 text-left md:grid-cols-4"
+                        >
+                            <div className="liquid-glass-subtle rounded-[18px] p-4 transition-all hover:border-brand-red/35">
+                                <div className="type-caption">
+                                    Kiosk Reliability
+                                </div>
+                                <div className="type-metric mt-0.5 text-lg text-emerald-500">
+                                    99.98%
+                                </div>
+                                <div className="type-kicker">
+                                    Contactless entry
+                                </div>
                             </div>
-                            <div className="p-3.5 squircle-md bg-muted/40 border border-border/60 hover:border-brand-gold/30 transition-colors">
-                                <div className="type-caption">Master Catalog</div>
-                                <div className="text-lg type-metric text-brand-gold mt-0.5">430+ Moves</div>
-                                <div className="type-kicker">7 Preset splits</div>
+                            <div className="liquid-glass-subtle rounded-[18px] p-4 transition-all hover:border-brand-red/35">
+                                <div className="type-caption">
+                                    Master Catalog
+                                </div>
+                                <div className="type-metric mt-0.5 text-lg text-brand-red">
+                                    430+ Moves
+                                </div>
+                                <div className="type-kicker">
+                                    7 Preset splits
+                                </div>
                             </div>
-                            <div className="p-3.5 squircle-md bg-muted/40 border border-border/60 hover:border-brand-gold/30 transition-colors">
-                                <div className="type-caption">Option A Shield</div>
-                                <div className="text-lg type-metric text-brand-cyan mt-0.5">Owner-Only</div>
-                                <div className="type-kicker">Gross revenue lock</div>
+                            <div className="liquid-glass-subtle rounded-[18px] p-4 transition-all hover:border-brand-red/35">
+                                <div className="type-caption">
+                                    Option A Shield
+                                </div>
+                                <div className="type-metric mt-0.5 text-lg text-sky-500 dark:text-sky-400">
+                                    Owner-Only
+                                </div>
+                                <div className="type-kicker">
+                                    Gross revenue lock
+                                </div>
                             </div>
-                            <div className="p-3.5 squircle-md bg-muted/40 border border-border/60 hover:border-brand-gold/30 transition-colors">
-                                <div className="type-caption">Tenant Isolation</div>
-                                <div className="text-lg type-metric text-foreground mt-0.5">Subdomain</div>
-                                <div className="type-kicker">&#123;slug&#125;.fitforge.com</div>
+                            <div className="liquid-glass-subtle rounded-[18px] p-4 transition-all hover:border-brand-red/35">
+                                <div className="type-caption">
+                                    Tenant Isolation
+                                </div>
+                                <div className="type-metric mt-0.5 text-lg text-foreground">
+                                    Subdomain
+                                </div>
+                                <div className="type-kicker">
+                                    &#123;slug&#125;.fitforge.com
+                                </div>
                             </div>
                         </div>
                     </ScrollReveal>
@@ -290,111 +372,170 @@ export default function Welcome({ saasPlans = [] }: Props) {
             </section>
 
             {/* 4 CORE SOFTWARE ENGINES */}
-            <section id="engines" className="py-16 sm:py-24 border-t border-border/60 bg-muted/10">
-                <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-12">
+            <section
+                id="engines"
+                className="relative z-10 border-t border-black/[0.06] py-16 sm:py-24 dark:border-white/[0.07]"
+            >
+                <div className="mx-auto max-w-7xl space-y-12 px-4 sm:px-6 lg:px-8">
                     <ScrollReveal>
-                        <div className="text-center max-w-2xl mx-auto space-y-3">
-                            <h2 className="type-eyebrow">Engineered For Modern Athletic Facilities</h2>
-                            <h3 className="type-h2">Four Proprietary Automation Engines</h3>
-                            <p className="type-body">FitForge replaces fragmented spreadsheets and legacy desktop software with cohesive cloud engines.</p>
+                        <div className="mx-auto max-w-2xl space-y-3 text-center">
+                            <h2 className="type-eyebrow text-brand-red">
+                                Engineered For Modern Athletic Facilities
+                            </h2>
+                            <h3 className="type-h2">
+                                Four Proprietary Automation Engines
+                            </h3>
+                            <p className="type-body">
+                                FitForge replaces fragmented spreadsheets and
+                                legacy desktop software with cohesive cloud
+                                engines.
+                            </p>
                         </div>
                     </ScrollReveal>
 
-                    <StaggerContainer className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <StaggerContainer className="grid grid-cols-1 gap-6 md:grid-cols-2">
                         {/* Engine 1: Front Desk Kiosk */}
                         <StaggerItem>
-                            <GlassCard radius="lg" className="h-full p-7 space-y-4 border-amber-500/20 bg-gradient-to-b from-amber-500/5 to-transparent hover:translate-y-[-2px] transition-transform">
-                                <div className="h-11 w-11 rounded-[14px] bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
+                            <div className="liquid-glass-card h-full space-y-4 rounded-[26px] p-7 transition-transform duration-200 hover:-translate-y-0.5">
+                                <div className="flex h-11 w-11 items-center justify-center rounded-[14px] border border-brand-red/30 bg-brand-red/12 text-brand-red shadow-xs">
                                     <QrCode className="h-6 w-6" />
                                 </div>
-                                <h4 className="text-lg font-bold text-foreground">1. Contactless Reception Kiosk Station</h4>
-                                <p className="text-xs text-muted-foreground leading-relaxed">
-                                    Fullscreen tablet station at reception. Evaluates 10 access status codes in under 120ms with audible audio chime and 10-second anti-duplicate cooldown protection.
+                                <h4 className="text-lg font-bold text-foreground">
+                                    1. Contactless Reception Kiosk Station
+                                </h4>
+                                <p className="text-xs leading-relaxed text-muted-foreground">
+                                    Fullscreen tablet station at reception.
+                                    Evaluates 10 access status codes in under
+                                    120ms with audible audio chime and
+                                    10-second anti-duplicate cooldown
+                                    protection.
                                 </p>
-                                <div className="pt-2 flex items-center gap-2 text-xs font-semibold text-amber-500">
-                                    <Link href="/kiosk" className="inline-flex items-center gap-1 hover:underline">
-                                        Launch interactive kiosk demo <ArrowRight className="h-3 w-3" />
+                                <div className="flex items-center gap-2 pt-2 text-xs font-semibold text-brand-red">
+                                    <Link
+                                        href="/kiosk"
+                                        className="inline-flex items-center gap-1 hover:underline"
+                                    >
+                                        Launch interactive kiosk demo{' '}
+                                        <ArrowRight className="h-3 w-3" />
                                     </Link>
                                 </div>
-                            </GlassCard>
+                            </div>
                         </StaggerItem>
 
                         {/* Engine 2: iOS Glass Member Experience */}
                         <StaggerItem>
-                            <GlassCard radius="lg" className="h-full p-7 space-y-4 border-cyan-500/20 bg-gradient-to-b from-cyan-500/5 to-transparent hover:translate-y-[-2px] transition-transform">
-                                <div className="h-11 w-11 rounded-[14px] bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
+                            <div className="liquid-glass-card h-full space-y-4 rounded-[26px] p-7 transition-transform duration-200 hover:-translate-y-0.5">
+                                <div className="flex h-11 w-11 items-center justify-center rounded-[14px] border border-sky-500/30 bg-sky-500/12 text-sky-500 shadow-xs dark:text-sky-400">
                                     <Dumbbell className="h-6 w-6" />
                                 </div>
-                                <h4 className="text-lg font-bold text-foreground">2. Apple iOS Glass Member Experience</h4>
-                                <p className="text-xs text-muted-foreground leading-relaxed">
-                                    Day-specific routine resolution (Push/Pull/Legs, Arnold Split), real-time set volume accumulation, interactive rest countdown timers, and Mifflin–St Jeor BMR/TDEE nutrition targets.
+                                <h4 className="text-lg font-bold text-foreground">
+                                    2. Apple iOS Glass Member Experience
+                                </h4>
+                                <p className="text-xs leading-relaxed text-muted-foreground">
+                                    Day-specific routine resolution
+                                    (Push/Pull/Legs, Arnold Split), real-time
+                                    set volume accumulation, interactive rest
+                                    countdown timers, and Mifflin–St Jeor
+                                    BMR/TDEE nutrition targets.
                                 </p>
-                                <div className="pt-2 flex items-center gap-2 text-xs font-semibold text-cyan-400">
-                                    <span>430+ Exercises &middot; Rest Timers &middot; Streaks</span>
+                                <div className="flex items-center gap-2 pt-2 text-xs font-semibold text-sky-600 dark:text-sky-400">
+                                    <span>
+                                        430+ Exercises &middot; Rest Timers
+                                        &middot; Streaks
+                                    </span>
                                 </div>
-                            </GlassCard>
+                            </div>
                         </StaggerItem>
 
                         {/* Engine 3: Option A Financial Shield */}
                         <StaggerItem>
-                            <GlassCard radius="lg" className="h-full p-7 space-y-4 border-emerald-500/20 bg-gradient-to-b from-emerald-500/5 to-transparent hover:translate-y-[-2px] transition-transform">
-                                <div className="h-11 w-11 rounded-[14px] bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                            <div className="liquid-glass-card h-full space-y-4 rounded-[26px] p-7 transition-transform duration-200 hover:-translate-y-0.5">
+                                <div className="flex h-11 w-11 items-center justify-center rounded-[14px] border border-emerald-500/30 bg-emerald-500/12 text-emerald-600 shadow-xs dark:text-emerald-400">
                                     <Shield className="h-6 w-6" />
                                 </div>
-                                <h4 className="text-lg font-bold text-foreground">3. Option A Financial Security Shield</h4>
-                                <p className="text-xs text-muted-foreground leading-relaxed">
-                                    Strictly enforces that front desk staff and managers cannot view gross turnover or initiate direct refunds. All cashflow reconciliations remain exclusive to the verified Gym Owner.
+                                <h4 className="text-lg font-bold text-foreground">
+                                    3. Option A Financial Security Shield
+                                </h4>
+                                <p className="text-xs leading-relaxed text-muted-foreground">
+                                    Strictly enforces that front desk staff and
+                                    managers cannot view gross turnover or
+                                    initiate direct refunds. All cashflow
+                                    reconciliations remain exclusive to the
+                                    verified Gym Owner.
                                 </p>
-                                <div className="pt-2 flex items-center gap-2 text-xs font-semibold text-emerald-400">
-                                    <span>2-Step Refund Authorization &middot; Immutable Audit Logs</span>
+                                <div className="flex items-center gap-2 pt-2 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                                    <span>
+                                        2-Step Refund Authorization &middot;
+                                        Immutable Audit Logs
+                                    </span>
                                 </div>
-                            </GlassCard>
+                            </div>
                         </StaggerItem>
 
                         {/* Engine 4: Rule A/B/C Lifecycle Automation */}
                         <StaggerItem>
-                            <GlassCard radius="lg" className="h-full p-7 space-y-4 border-purple-500/20 bg-gradient-to-b from-purple-500/5 to-transparent hover:translate-y-[-2px] transition-transform">
-                                <div className="h-11 w-11 rounded-[14px] bg-purple-500/10 border border-purple-500/30 flex items-center justify-center text-purple-400">
+                            <div className="liquid-glass-card h-full space-y-4 rounded-[26px] p-7 transition-transform duration-200 hover:-translate-y-0.5">
+                                <div className="flex h-11 w-11 items-center justify-center rounded-[14px] border border-brand-red/30 bg-brand-red/12 text-brand-red shadow-xs">
                                     <Layers className="h-6 w-6" />
                                 </div>
-                                <h4 className="text-lg font-bold text-foreground">4. Rule A, B & C Membership Automation</h4>
-                                <p className="text-xs text-muted-foreground leading-relaxed">
-                                    Automated 60-day freeze ceilings (Rule A), seamless chronological renewal chaining (Rule B), and minimum initial down-payment threshold access gating (Rule C).
+                                <h4 className="text-lg font-bold text-foreground">
+                                    4. Rule A, B &amp; C Membership Automation
+                                </h4>
+                                <p className="text-xs leading-relaxed text-muted-foreground">
+                                    Automated 60-day freeze ceilings (Rule A),
+                                    seamless chronological renewal chaining
+                                    (Rule B), and minimum initial down-payment
+                                    threshold access gating (Rule C).
                                 </p>
-                                <div className="pt-2 flex items-center gap-2 text-xs font-semibold text-purple-400">
-                                    <span>Zero Revenue Leakage &middot; Automated Expiry Rollover</span>
+                                <div className="flex items-center gap-2 pt-2 text-xs font-semibold text-brand-red">
+                                    <span>
+                                        Zero Revenue Leakage &middot; Automated
+                                        Expiry Rollover
+                                    </span>
                                 </div>
-                            </GlassCard>
+                            </div>
                         </StaggerItem>
                     </StaggerContainer>
                 </div>
             </section>
 
             {/* INTERACTIVE ROI & LEAKAGE CALCULATOR */}
-            <section id="roi" className="py-16 sm:py-24 border-t border-border/60">
+            <section
+                id="roi"
+                className="relative z-10 border-t border-black/[0.06] py-16 sm:py-24 dark:border-white/[0.07]"
+            >
                 <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
                     <ScrollReveal>
-                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-                            <div className="lg:col-span-5 space-y-5 text-left">
-                                <div className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider bg-amber-500/10 text-amber-500 border border-amber-500/30">
+                        <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
+                            <div className="space-y-5 text-left lg:col-span-5">
+                                <div className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-bold tracking-wider text-brand-red uppercase">
                                     <Calculator className="h-3.5 w-3.5" />
                                     <span>Business Impact Estimator</span>
                                 </div>
-                                <h3 className="text-3xl sm:text-4xl font-black text-foreground tracking-tight">
-                                    Calculate Your Gym's Revenue & Time Uplift
+                                <h3 className="text-3xl font-black tracking-tight text-foreground sm:text-4xl">
+                                    Calculate Your Gym&apos;s Revenue &amp; Time
+                                    Uplift
                                 </h3>
-                                <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                                    Legacy desktop software causes 8% to 14% revenue leakage from unmonitored guest visits, missed dues, and manual spreadsheet errors. See how much FitForge recovers.
+                                <p className="text-xs leading-relaxed text-muted-foreground sm:text-sm">
+                                    Legacy desktop software causes 8% to 14%
+                                    revenue leakage from unmonitored guest
+                                    visits, missed dues, and manual spreadsheet
+                                    errors. See how much FitForge recovers.
                                 </p>
                             </div>
 
                             <div className="lg:col-span-7">
-                                <GlassCard radius="lg" glow="gold" className="p-6 sm:p-8 space-y-6">
+                                <div className="liquid-glass-card space-y-6 rounded-[26px] border-brand-red/30 p-6 sm:p-8">
                                     <div className="space-y-4">
                                         <div>
-                                            <div className="flex justify-between text-xs font-bold mb-1.5">
-                                                <span>Active Members: {memberCount}</span>
-                                                <span className="text-amber-500 font-mono">Members</span>
+                                            <div className="mb-1.5 flex justify-between text-xs font-bold">
+                                                <span>
+                                                    Active Members:{' '}
+                                                    {memberCount}
+                                                </span>
+                                                <span className="font-mono text-brand-red">
+                                                    Members
+                                                </span>
                                             </div>
                                             <input
                                                 type="range"
@@ -402,15 +543,24 @@ export default function Welcome({ saasPlans = [] }: Props) {
                                                 max="1500"
                                                 step="25"
                                                 value={memberCount}
-                                                onChange={(e) => setMemberCount(Number(e.target.value))}
-                                                className="w-full accent-amber-500 cursor-pointer"
+                                                onChange={(e) =>
+                                                    setMemberCount(
+                                                        Number(e.target.value),
+                                                    )
+                                                }
+                                                className="w-full cursor-pointer accent-brand-red"
                                             />
                                         </div>
 
                                         <div>
-                                            <div className="flex justify-between text-xs font-bold mb-1.5">
-                                                <span>Average Monthly Fee: ₹{avgMonthlyFee.toLocaleString()}</span>
-                                                <span className="text-amber-500 font-mono">Per Member</span>
+                                            <div className="mb-1.5 flex justify-between text-xs font-bold">
+                                                <span>
+                                                    Average Monthly Fee: ₹
+                                                    {avgMonthlyFee.toLocaleString()}
+                                                </span>
+                                                <span className="font-mono text-brand-red">
+                                                    Per Member
+                                                </span>
                                             </div>
                                             <input
                                                 type="range"
@@ -418,30 +568,54 @@ export default function Welcome({ saasPlans = [] }: Props) {
                                                 max="6000"
                                                 step="100"
                                                 value={avgMonthlyFee}
-                                                onChange={(e) => setAvgMonthlyFee(Number(e.target.value))}
-                                                className="w-full accent-amber-500 cursor-pointer"
+                                                onChange={(e) =>
+                                                    setAvgMonthlyFee(
+                                                        Number(e.target.value),
+                                                    )
+                                                }
+                                                className="w-full cursor-pointer accent-brand-red"
                                             />
                                         </div>
                                     </div>
 
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4 border-t border-border/80 text-center">
-                                        <div className="p-3.5 rounded-[12px] bg-muted/40 border border-border/60">
-                                            <div className="text-xs text-muted-foreground">Desk Time Saved</div>
-                                            <div className="text-xl font-black font-mono text-emerald-500 mt-1">~{hoursSavedPerMonth} hrs</div>
-                                            <div className="text-[10px] text-muted-foreground">Monthly staff labor</div>
+                                    <div className="grid grid-cols-1 gap-3 border-t border-black/[0.06] pt-4 text-center sm:grid-cols-3 dark:border-white/[0.08]">
+                                        <div className="liquid-glass-subtle rounded-[16px] p-3.5">
+                                            <div className="text-xs text-muted-foreground">
+                                                Desk Time Saved
+                                            </div>
+                                            <div className="mt-1 font-mono text-xl font-black text-emerald-600 dark:text-emerald-400">
+                                                ~{hoursSavedPerMonth} hrs
+                                            </div>
+                                            <div className="text-[10px] text-muted-foreground">
+                                                Monthly staff labor
+                                            </div>
                                         </div>
-                                        <div className="p-3.5 rounded-[12px] bg-muted/40 border border-border/60">
-                                            <div className="text-xs text-muted-foreground">Recovered Dues</div>
-                                            <div className="text-xl font-black font-mono text-amber-500 mt-1">₹{leakageRecovered.toLocaleString()}</div>
-                                            <div className="text-[10px] text-muted-foreground">Leakage prevented</div>
+                                        <div className="liquid-glass-subtle rounded-[16px] p-3.5">
+                                            <div className="text-xs text-muted-foreground">
+                                                Recovered Dues
+                                            </div>
+                                            <div className="mt-1 font-mono text-xl font-black text-brand-red">
+                                                ₹
+                                                {leakageRecovered.toLocaleString()}
+                                            </div>
+                                            <div className="text-[10px] text-muted-foreground">
+                                                Leakage prevented
+                                            </div>
                                         </div>
-                                        <div className="p-3.5 rounded-[12px] bg-emerald-500/10 border border-emerald-500/30">
-                                            <div className="text-xs text-emerald-400 font-semibold">Net Monthly Uplift</div>
-                                            <div className="text-xl font-black font-mono text-emerald-400 mt-1">+₹{netProfitGain.toLocaleString()}</div>
-                                            <div className="text-[10px] text-emerald-300/80">After FitForge software</div>
+                                        <div className="rounded-[16px] border border-emerald-500/35 bg-emerald-500/12 p-3.5 backdrop-blur-md">
+                                            <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                                                Net Monthly Uplift
+                                            </div>
+                                            <div className="mt-1 font-mono text-xl font-black text-emerald-600 dark:text-emerald-400">
+                                                +₹
+                                                {netProfitGain.toLocaleString()}
+                                            </div>
+                                            <div className="text-[10px] text-emerald-700/80 dark:text-emerald-300/80">
+                                                After FitForge software
+                                            </div>
                                         </div>
                                     </div>
-                                </GlassCard>
+                                </div>
                             </div>
                         </div>
                     </ScrollReveal>
@@ -449,27 +623,46 @@ export default function Welcome({ saasPlans = [] }: Props) {
             </section>
 
             {/* SAAS SOFTWARE PRICING TIERS (FOR GYM OWNERS) */}
-            <section id="pricing" className="py-16 sm:py-24 border-t border-border/60 bg-muted/10">
-                <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-12">
+            <section
+                id="pricing"
+                className="relative z-10 border-t border-black/[0.06] py-16 sm:py-24 dark:border-white/[0.07]"
+            >
+                <div className="mx-auto max-w-7xl space-y-12 px-4 sm:px-6 lg:px-8">
                     <ScrollReveal>
-                        <div className="text-center max-w-2xl mx-auto space-y-3">
-                            <h2 className="text-xs font-bold uppercase tracking-widest text-amber-500">Transparent Software Subscriptions</h2>
-                            <h3 className="text-2xl sm:text-4xl font-black text-foreground tracking-tight">FitForge SaaS Plans For Gym Owners</h3>
-                            <p className="text-sm text-muted-foreground">Select the tier that fits your facility. All tiers include 14 days free trial and zero lock-in contracts.</p>
+                        <div className="mx-auto max-w-2xl space-y-3 text-center">
+                            <h2 className="text-xs font-bold tracking-widest text-brand-red uppercase">
+                                Transparent Software Subscriptions
+                            </h2>
+                            <h3 className="text-2xl font-black tracking-tight text-foreground sm:text-4xl">
+                                FitForge SaaS Plans For Gym Owners
+                            </h3>
+                            <p className="text-sm text-muted-foreground">
+                                Select the tier that fits your facility. All
+                                tiers include 14 days free trial and zero
+                                lock-in contracts.
+                            </p>
 
-                            {/* Currency Toggle */}
-                            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-muted/60 border border-border mt-3 text-xs font-bold">
+                            {/* Currency Toggle (Liquid Glass Segmented Pill) */}
+                            <div className="liquid-glass-pill mt-3 inline-flex items-center gap-1 rounded-2xl p-1 text-xs font-bold">
                                 <button
                                     type="button"
                                     onClick={() => setCurrency('INR')}
-                                    className={`px-3 py-1 rounded-[8px] transition-all ${currency === 'INR' ? 'bg-amber-500 text-slate-950 shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                                    className={`cursor-pointer rounded-xl px-3.5 py-1.5 transition-all ${
+                                        currency === 'INR'
+                                            ? 'liquid-red-button shadow-sm'
+                                            : 'text-muted-foreground hover:text-foreground'
+                                    }`}
                                 >
                                     ₹ INR (India)
                                 </button>
                                 <button
                                     type="button"
                                     onClick={() => setCurrency('USD')}
-                                    className={`px-3 py-1 rounded-[8px] transition-all ${currency === 'USD' ? 'bg-amber-500 text-slate-950 shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                                    className={`cursor-pointer rounded-xl px-3.5 py-1.5 transition-all ${
+                                        currency === 'USD'
+                                            ? 'liquid-red-button shadow-sm'
+                                            : 'text-muted-foreground hover:text-foreground'
+                                    }`}
                                 >
                                     $ USD (Global)
                                 </button>
@@ -477,67 +670,95 @@ export default function Welcome({ saasPlans = [] }: Props) {
                         </div>
                     </ScrollReveal>
 
-                    <StaggerContainer className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
+                    <StaggerContainer className="grid grid-cols-1 items-stretch gap-6 md:grid-cols-3">
                         {activePlans.map((plan) => {
-                            const priceDisplay = currency === 'INR' ? plan.price_inr : plan.price_usd;
+                            const priceDisplay =
+                                currency === 'INR'
+                                    ? plan.price_inr
+                                    : plan.price_usd;
 
                             return (
                                 <StaggerItem key={plan.id}>
-                                    <GlassCard
-                                        radius="lg"
-                                        glow={plan.popular ? 'gold' : 'none'}
-                                        className={`h-full p-7 flex flex-col justify-between space-y-6 ${
+                                    <div
+                                        className={`liquid-glass-card flex h-full flex-col justify-between space-y-6 rounded-[26px] p-7 ${
                                             plan.popular
-                                                ? 'border-amber-500/50 bg-gradient-to-b from-amber-500/10 via-background/80 to-background/95 ring-2 ring-amber-500/30'
-                                                : 'border-border/80'
+                                                ? 'border-brand-red/50 ring-2 ring-brand-red/25'
+                                                : ''
                                         }`}
                                     >
                                         <div className="space-y-4">
                                             <div className="flex items-center justify-between">
-                                                <span className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
-                                                    plan.popular ? 'bg-amber-500 text-slate-950 font-black' : 'bg-muted border border-border text-muted-foreground'
-                                                }`}>
+                                                <span
+                                                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold tracking-wider uppercase ${
+                                                        plan.popular
+                                                            ? 'bg-brand-red font-black text-white shadow-xs'
+                                                            : 'liquid-glass-pill text-muted-foreground'
+                                                    }`}
+                                                >
                                                     {plan.badge}
                                                 </span>
                                                 {plan.popular && (
-                                                    <span className="text-[11px] font-bold text-amber-500 flex items-center gap-1 font-mono">
-                                                        <Flame className="h-3.5 w-3.5" /> Recommended
+                                                    <span className="flex items-center gap-1 font-mono text-[11px] font-bold text-brand-red">
+                                                        <Flame className="h-3.5 w-3.5" />{' '}
+                                                        Recommended
                                                     </span>
                                                 )}
                                             </div>
 
                                             <div>
-                                                <h4 className="text-xl font-black text-foreground">{plan.name}</h4>
-                                                <p className="text-xs text-muted-foreground mt-1 min-h-[32px]">{plan.description}</p>
+                                                <h4 className="text-xl font-black text-foreground">
+                                                    {plan.name}
+                                                </h4>
+                                                <p className="mt-1 min-h-[32px] text-xs text-muted-foreground">
+                                                    {plan.description}
+                                                </p>
                                             </div>
 
                                             <div className="pt-2">
-                                                <span className="text-3xl sm:text-4xl font-black font-mono text-foreground">{priceDisplay}</span>
-                                                <span className="text-xs text-muted-foreground font-semibold"> {plan.period}</span>
+                                                <span className="font-mono text-3xl font-black text-foreground sm:text-4xl">
+                                                    {priceDisplay}
+                                                </span>
+                                                <span className="text-xs font-semibold text-muted-foreground">
+                                                    {' '}
+                                                    {plan.period}
+                                                </span>
                                             </div>
 
-                                            <ul className="space-y-2.5 pt-3 border-t border-border/80 text-xs">
-                                                {plan.features.map((feat, idx) => (
-                                                    <li key={idx} className="flex items-start gap-2.5 text-muted-foreground">
-                                                        <Check className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
-                                                        <span className="text-foreground/90">{feat}</span>
-                                                    </li>
-                                                ))}
+                                            <ul className="space-y-2.5 border-t border-black/[0.06] pt-3 text-xs dark:border-white/[0.08]">
+                                                {plan.features.map(
+                                                    (feat, idx) => (
+                                                        <li
+                                                            key={idx}
+                                                            className="flex items-start gap-2.5 text-muted-foreground"
+                                                        >
+                                                            <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
+                                                            <span className="text-foreground/90">
+                                                                {feat}
+                                                            </span>
+                                                        </li>
+                                                    ),
+                                                )}
                                             </ul>
                                         </div>
 
                                         <div className="pt-4">
-                                            <Link href={`/register-gym?plan=${plan.id}`} className="w-full block">
-                                                <SquircleButton
-                                                    variant={plan.popular ? 'gold' : 'glass'}
-                                                    className="w-full text-xs font-bold"
-                                                    icon={ArrowRight}
+                                            <Link
+                                                href={`/register-gym?plan=${plan.id}`}
+                                                className="block w-full"
+                                            >
+                                                <span
+                                                    className={`inline-flex h-11 w-full items-center justify-center gap-2 rounded-[14px] px-4 text-xs font-bold transition-all ${
+                                                        plan.popular
+                                                            ? 'liquid-red-button'
+                                                            : 'liquid-glass-subtle text-foreground hover:border-brand-red/40 hover:text-brand-red'
+                                                    }`}
                                                 >
-                                                    {plan.cta}
-                                                </SquircleButton>
+                                                    <span>{plan.cta}</span>
+                                                    <ArrowRight className="h-3.5 w-3.5" />
+                                                </span>
                                             </Link>
                                         </div>
-                                    </GlassCard>
+                                    </div>
                                 </StaggerItem>
                             );
                         })}
@@ -546,63 +767,99 @@ export default function Welcome({ saasPlans = [] }: Props) {
             </section>
 
             {/* DEDICATED SUBDOMAIN ARCHITECTURE SHOWCASE */}
-            <section className="py-16 sm:py-20 border-t border-border/60">
-                <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 text-center space-y-6">
+            <section className="relative z-10 border-t border-black/[0.06] py-16 sm:py-20 dark:border-white/[0.07]">
+                <div className="mx-auto max-w-7xl space-y-6 px-4 text-center sm:px-6 lg:px-8">
                     <ScrollReveal>
-                        <BrandLogo
-                            variant="promotional"
-                            size="md"
-                            className="h-9 sm:h-11 w-auto mx-auto mb-4"
-                        />
-                        <div className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider bg-cyan-500/10 text-cyan-400 border border-cyan-500/30">
-                            <Globe className="h-3.5 w-3.5" />
-                            <span>Instant Multi-Tenant Provisioning</span>
-                        </div>
+                        <div className="liquid-glass-card mx-auto max-w-3xl rounded-[28px] px-6 py-10 sm:px-10 sm:py-12">
+                            <BrandLogo
+                                variant="promotional"
+                                size="md"
+                                className="mx-auto mb-5 h-9 w-auto sm:h-11"
+                            />
+                            <div className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-bold tracking-wider text-brand-red uppercase">
+                                <Globe className="h-3.5 w-3.5" />
+                                <span>Instant Multi-Tenant Provisioning</span>
+                            </div>
 
-                        <h3 className="text-2xl sm:text-3xl font-black text-foreground mt-4">
-                            Every Facility Receives Their Dedicated Subdomain
-                        </h3>
+                            <h3 className="mt-4 text-2xl font-black text-foreground sm:text-3xl">
+                                Every Facility Receives Their Dedicated
+                                Subdomain
+                            </h3>
 
-                        <p className="mx-auto max-w-xl text-xs sm:text-sm text-muted-foreground mt-3">
-                            Your members access your gym's custom welcome screen at <span className="font-mono text-amber-500 font-bold">&#123;your-gym&#125;.fitforge.com</span> or your custom domain with independent member bookings, packages, and trainer rosters.
-                        </p>
+                            <p className="mx-auto mt-3 max-w-xl text-xs text-muted-foreground sm:text-sm">
+                                Your members access your gym&apos;s custom
+                                welcome screen at{' '}
+                                <span className="font-mono font-bold text-brand-red">
+                                    &#123;your-gym&#125;.fitforge.com
+                                </span>{' '}
+                                or your custom domain with independent member
+                                bookings, packages, and trainer rosters.
+                            </p>
 
-                        <div className="pt-6">
-                            <Link href="/register-gym">
-                                <SquircleButton variant="gold" size="lg" icon={Sparkles}>
-                                    Claim Your Gym Subdomain Today
-                                </SquircleButton>
-                            </Link>
+                            <div className="pt-7">
+                                <Link href="/register-gym">
+                                    <span className="liquid-red-button inline-flex h-12 items-center justify-center gap-2 rounded-[14px] px-6 text-sm font-bold">
+                                        <Sparkles className="h-4 w-4" />
+                                        <span>
+                                            Claim Your Gym Subdomain Today
+                                        </span>
+                                    </span>
+                                </Link>
+                            </div>
                         </div>
                     </ScrollReveal>
                 </div>
             </section>
 
             {/* FOOTER */}
-            <footer className="border-t border-border/80 bg-background/90 py-10 mt-auto">
-                <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-muted-foreground">
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+            <footer className="relative z-10 mt-auto border-t border-white/55 bg-white/45 py-10 backdrop-blur-xl dark:border-white/[0.07] dark:bg-[#101012]/55">
+                <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 text-xs text-muted-foreground sm:flex-row sm:px-6 lg:px-8">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                         <BrandLogo
                             variant="primary"
                             size="sm"
                             className="h-7 w-auto shrink-0"
                         />
-                        <span className="hidden sm:inline text-border">|</span>
-                        <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                        <span className="hidden text-border sm:inline">|</span>
+                        <span className="font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
                             {BRAND_SLOGAN}
                         </span>
-                        <span className="hidden sm:inline text-border">|</span>
-                        <span>&copy; {new Date().getFullYear()} FitForge &middot; Elite Athletic Operating System</span>
+                        <span className="hidden text-border sm:inline">|</span>
+                        <span>
+                            &copy; {new Date().getFullYear()} FitForge &middot;
+                            Elite Athletic Operating System
+                        </span>
                     </div>
 
                     <div className="flex items-center gap-6">
-                        <Link href="/kiosk" className="hover:text-foreground transition-colors">Kiosk Mode</Link>
-                        <Link href="/design-system" className="hover:text-foreground transition-colors">Design System</Link>
-                        <Link href="/login" className="hover:text-foreground transition-colors">Owner Console</Link>
-                        <Link href="/register-gym" className="text-amber-500 hover:text-amber-400 font-bold transition-colors">Register Gym</Link>
+                        <Link
+                            href="/kiosk"
+                            className="transition-colors hover:text-foreground"
+                        >
+                            Kiosk Mode
+                        </Link>
+                        <Link
+                            href="/design-system"
+                            className="transition-colors hover:text-foreground"
+                        >
+                            Design System
+                        </Link>
+                        <Link
+                            href="/login"
+                            className="transition-colors hover:text-foreground"
+                        >
+                            Owner Console
+                        </Link>
+                        <Link
+                            href="/register-gym"
+                            className="font-bold text-brand-red transition-colors hover:text-brand-red-hover"
+                        >
+                            Register Gym
+                        </Link>
                     </div>
                 </div>
             </footer>
-        </PageTransition>
+            </PageTransition>
+        </div>
     );
 }

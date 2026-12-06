@@ -4,10 +4,13 @@ namespace Database\Seeders;
 
 use App\Models\Exercise;
 use App\Models\Gym;
+use App\Models\User;
 use App\Models\Workout;
 use App\Models\WorkoutExercise;
+use App\Services\ExerciseTaxonomyService;
+use App\Services\TenantContext;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class MasterExerciseCatalogSeeder extends Seeder
 {
@@ -16,7 +19,7 @@ class MasterExerciseCatalogSeeder extends Seeder
      */
     public function run(): void
     {
-        app(\App\Services\TenantContext::class)->runWithoutTenant(function () {
+        app(TenantContext::class)->runWithoutTenant(function () {
             $this->seedCatalog();
         });
     }
@@ -25,43 +28,110 @@ class MasterExerciseCatalogSeeder extends Seeder
     {
         $gym = Gym::first();
         $gymId = $gym?->id ?? 1;
-        $creatorId = $gym?->owner_id ?? \App\Models\User::first()?->id;
+        $creatorId = $gym?->owner_id ?? User::first()?->id;
 
-        // 1. Load legacy catalog file
-        $catalogPath = '/Users/amanmehta/Downloads/GYM-Management-System-using-PHP/gym/include/exercise_catalog.php';
-        if (file_exists($catalogPath)) {
-            require_once $catalogPath;
-        }
-
-        $catalog = function_exists('get_master_exercise_catalog') ? get_master_exercise_catalog() : [];
-
-        // Exercise mapping by exact name for preset split linkage
         $exerciseNameMap = [];
+        $canonicalNames = [];
+        $fedbById = [];
 
-        foreach ($catalog as $item) {
-            $instructions = ($item['form_cue'] ?? '') . ' Recommended: ' . ($item['recommended_sets'] ?? 3) . ' sets of ' . ($item['recommended_reps'] ?? '10-12 reps') . '.';
+        // 1. Seed official free-exercise-db catalog (873+ exercises with exact Start/End photos)
+        $fedbPath = database_path('seeders/data/free_exercise_db.json');
+        if (file_exists($fedbPath)) {
+            $fedbItems = json_decode((string) file_get_contents($fedbPath), true) ?: [];
+            foreach ($fedbItems as $rawItem) {
+                $id = (string) ($rawItem['id'] ?? '');
+                if ($id !== '') {
+                    $fedbById[$id] = $rawItem;
+                }
 
-            $exercise = Exercise::updateOrCreate(
-                [
-                    'name' => $item['name'],
-                ],
-                [
-                    'gym_id' => null, // Global Master catalog syndicated to all gym facilities
-                    'slug' => \Illuminate\Support\Str::slug($item['name']),
-                    'category' => $item['category'] ?? 'Free Weights',
-                    'muscle_group' => $item['muscle_group'] ?? 'General',
-                    'equipment' => $item['equipment'] ?? 'Gym Equipment',
-                    'instructions' => trim($instructions),
-                    'video_url' => 'https://www.youtube.com/results?search_query=' . urlencode($item['name'] . ' exercise form'),
-                    'is_published' => true,
-                    'status' => 'published',
-                ]
-            );
+                $mapped = ExerciseTaxonomyService::mapFedbExercise($rawItem);
+                if (empty($mapped['name']) || empty($mapped['thumbnail_url'])) {
+                    continue;
+                }
 
-            $exerciseNameMap[strtolower(trim($item['name']))] = $exercise->id;
+                $name = $mapped['name'];
+                $existing = Exercise::where('name', $name)->first();
+                $keepCustomThumb = $existing && $existing->thumbnail_url && str_starts_with($existing->thumbnail_url, '/storage/');
+
+                $exercise = Exercise::updateOrCreate(
+                    ['name' => $name],
+                    [
+                        'gym_id' => null,
+                        'slug' => Str::slug($name),
+                        'category' => $mapped['category'],
+                        'muscle_group' => $mapped['muscle_group'],
+                        'secondary_muscles' => $mapped['secondary_muscles'],
+                        'equipment' => $mapped['equipment'],
+                        'difficulty_level' => $mapped['difficulty_level'],
+                        'movement_pattern' => $mapped['movement_pattern'],
+                        'instructions' => $mapped['instructions'],
+                        'safety_notes' => $mapped['safety_notes'],
+                        'thumbnail_url' => $keepCustomThumb ? $existing->thumbnail_url : $mapped['thumbnail_url'],
+                        'video_url' => 'https://www.youtube.com/results?search_query='.urlencode($name.' exercise form'),
+                        'is_published' => true,
+                        'status' => 'published',
+                    ]
+                );
+
+                $lower = strtolower($name);
+                $exerciseNameMap[$lower] = $exercise->id;
+                $canonicalNames[$lower] = true;
+            }
         }
 
-        // 2. Load and seed System Workout Presets
+        // 2. Seed curated Pilates, Yoga, Cardio & Complex Strength Industry Catalog
+        $industryPath = database_path('seeders/data/industry_exercises.php');
+        if (file_exists($industryPath)) {
+            $industryExercises = require $industryPath;
+            foreach ($industryExercises as $item) {
+                $name = trim((string) $item['name']);
+                $existing = Exercise::where('name', $name)->first();
+                $keepCustomThumb = $existing && $existing->thumbnail_url && str_starts_with($existing->thumbnail_url, '/storage/');
+
+                $exercise = Exercise::updateOrCreate(
+                    ['name' => $name],
+                    [
+                        'gym_id' => null,
+                        'slug' => Str::slug($name),
+                        'category' => $item['category'],
+                        'muscle_group' => $item['muscle_group'],
+                        'secondary_muscles' => $item['secondary_muscles'] ?? [],
+                        'equipment' => $item['equipment'],
+                        'difficulty_level' => $item['difficulty_level'] ?? 'intermediate',
+                        'movement_pattern' => $item['movement_pattern'] ?? null,
+                        'instructions' => $item['instructions'],
+                        'safety_notes' => $item['safety_notes'] ?? null,
+                        'thumbnail_url' => $keepCustomThumb ? $existing->thumbnail_url : ($item['thumbnail_url'] ?? null),
+                        'video_url' => 'https://www.youtube.com/results?search_query='.urlencode($name.' form demonstration'),
+                        'is_published' => true,
+                        'status' => 'published',
+                    ]
+                );
+
+                $lower = strtolower($name);
+                $exerciseNameMap[$lower] = $exercise->id;
+                $canonicalNames[$lower] = true;
+            }
+        }
+
+        // 3. Ensure core DatabaseSeeder & synonym-linked exercises get exact free-exercise-db Start/End photos
+        foreach (ExerciseTaxonomyService::FEDB_SYNONYMS as $synName => $fedbId) {
+            $existing = Exercise::whereRaw('LOWER(name) = ?', [$synName])->first();
+            if (! $existing) {
+                continue;
+            }
+
+            $canonicalNames[strtolower($existing->name)] = true;
+            $keepCustomThumb = $existing->thumbnail_url && str_starts_with($existing->thumbnail_url, '/storage/');
+            $thumb = $keepCustomThumb ? $existing->thumbnail_url : ExerciseTaxonomyService::fedbThumbnailForId($fedbId);
+
+            if ($thumb) {
+                $existing->update(['thumbnail_url' => $thumb]);
+            }
+            $exerciseNameMap[$synName] = $existing->id;
+        }
+
+        // 4. Load and seed System Workout Presets
         $presetsPath = '/Users/amanmehta/Downloads/GYM-Management-System-using-PHP/gym/include/workout_presets.php';
         if (file_exists($presetsPath)) {
             require_once $presetsPath;
@@ -70,7 +140,6 @@ class MasterExerciseCatalogSeeder extends Seeder
         $presets = function_exists('get_system_workout_presets') ? get_system_workout_presets() : [];
 
         foreach ($presets as $slug => $preset) {
-            // Group exercises by day
             $exercisesByDay = [];
             foreach ($preset['exercises'] as $ex) {
                 $day = $ex['day'] ?? 'Monday';
@@ -96,7 +165,7 @@ class MasterExerciseCatalogSeeder extends Seeder
                         'is_preset' => true,
                     ],
                     [
-                        'user_id' => null, // Gym-wide preset available to all members
+                        'user_id' => null,
                         'creator_id' => $creatorId,
                         'name' => $workoutName,
                         'difficulty' => $difficulty,
@@ -107,7 +176,6 @@ class MasterExerciseCatalogSeeder extends Seeder
                     ]
                 );
 
-                // Clear previous workout exercises if any and recreate
                 WorkoutExercise::where('workout_id', $workout->id)->delete();
 
                 $order = 1;
@@ -115,27 +183,53 @@ class MasterExerciseCatalogSeeder extends Seeder
                     $lookupName = strtolower(trim($ex['name']));
                     $exerciseId = $exerciseNameMap[$lookupName] ?? null;
 
-                    // Fallback search if exact name didn't match
-                    if (!$exerciseId) {
-                        $found = Exercise::where('name', 'LIKE', '%' . $ex['name'] . '%')->first();
+                    // Resolve via FEDB synonym map if preset name differs slightly from free-exercise-db
+                    if (! $exerciseId && isset(ExerciseTaxonomyService::FEDB_SYNONYMS[$lookupName])) {
+                        $fedbId = ExerciseTaxonomyService::FEDB_SYNONYMS[$lookupName];
+                        if (isset($fedbById[$fedbId])) {
+                            $fedbName = strtolower(trim((string) $fedbById[$fedbId]['name']));
+                            $exerciseId = $exerciseNameMap[$fedbName] ?? null;
+                        }
+                    }
+
+                    if (! $exerciseId) {
+                        $found = Exercise::where('name', 'LIKE', '%'.$ex['name'].'%')->first();
                         $exerciseId = $found?->id;
                     }
 
-                    // If still not found, create a fallback exercise
-                    if (!$exerciseId) {
+                    if (! $exerciseId) {
+                        $fallbackName = trim((string) $ex['name']);
+                        $fallbackMuscle = ExerciseTaxonomyService::normalizeMuscleGroup($fallbackName, (string) ($ex['muscle'] ?? ''));
+                        $fallbackCategory = ExerciseTaxonomyService::normalizeCategory($fallbackName, '', $fallbackMuscle);
+                        $fallbackEquip = ExerciseTaxonomyService::normalizeEquipment($fallbackName);
+                        $fallbackPattern = ExerciseTaxonomyService::inferMovementPattern($fallbackName, $fallbackMuscle, $fallbackCategory);
+                        $synFedbId = ExerciseTaxonomyService::FEDB_SYNONYMS[$lookupName] ?? null;
+
                         $newEx = Exercise::create([
                             'gym_id' => $gymId,
-                            'name' => $ex['name'],
-                            'category' => 'Free Weights',
-                            'muscle_group' => $ex['muscle'] ?? 'General',
-                            'equipment' => 'Gym Equipment',
-                            'instructions' => $ex['notes'] ?? 'Follow strict form with controlled cadence.',
+                            'name' => $fallbackName,
+                            'category' => $fallbackCategory,
+                            'muscle_group' => $fallbackMuscle,
+                            'secondary_muscles' => ExerciseTaxonomyService::inferSecondaryMuscles($fallbackMuscle, $fallbackPattern),
+                            'equipment' => $fallbackEquip,
+                            'difficulty_level' => 'intermediate',
+                            'movement_pattern' => $fallbackPattern,
+                            'instructions' => ExerciseTaxonomyService::refineInstructions(
+                                $fallbackName,
+                                (string) ($ex['notes'] ?? ''),
+                                $fallbackMuscle,
+                                $fallbackEquip
+                            ),
+                            'safety_notes' => ExerciseTaxonomyService::inferSafetyNotes($fallbackMuscle, $fallbackPattern),
+                            'thumbnail_url' => $synFedbId ? ExerciseTaxonomyService::fedbThumbnailForId($synFedbId) : null,
+                            'is_published' => true,
+                            'status' => 'published',
                         ]);
                         $exerciseId = $newEx->id;
                         $exerciseNameMap[$lookupName] = $exerciseId;
+                        $canonicalNames[$lookupName] = true;
                     }
 
-                    // Parse reps (e.g. '8-10 reps' -> 10)
                     preg_match('/\d+/', $ex['reps'] ?? '10', $matches);
                     $repsCount = isset($matches[0]) ? (int) $matches[0] : 10;
 
@@ -150,5 +244,38 @@ class MasterExerciseCatalogSeeder extends Seeder
                 }
             }
         }
+
+        // 5. Prune legacy unmatched global entries that have no workout links and no exact visual match
+        Exercise::whereNull('gym_id')
+            ->whereDoesntHave('workoutExercises')
+            ->get()
+            ->each(function (Exercise $ex) use ($canonicalNames) {
+                $lower = strtolower(trim($ex->name));
+                $hasCustomUpload = $ex->thumbnail_url && str_starts_with($ex->thumbnail_url, '/storage/');
+                if (! isset($canonicalNames[$lower]) && ! $hasCustomUpload) {
+                    $ex->delete();
+                }
+            });
+
+        // 6. Ensure any remaining workout-linked global exercises have clean taxonomy & valid visuals (never stale old files)
+        Exercise::whereHas('workoutExercises')->get()->each(function (Exercise $ex) {
+            $lower = strtolower(trim($ex->name));
+            $thumb = $ex->thumbnail_url;
+            if ($thumb && ! str_starts_with($thumb, '/storage/') && ! str_starts_with($thumb, '/images/exercises/fedb/')) {
+                $synId = ExerciseTaxonomyService::FEDB_SYNONYMS[$lower] ?? null;
+                $thumb = $synId ? ExerciseTaxonomyService::fedbThumbnailForId($synId) : null;
+            }
+            $muscleGroup = ExerciseTaxonomyService::normalizeMuscleGroup($ex->name, (string) $ex->muscle_group);
+            $category = ExerciseTaxonomyService::normalizeCategory($ex->name, (string) ($ex->category ?? ''), $muscleGroup);
+            $equipment = ExerciseTaxonomyService::normalizeEquipment($ex->name, (string) ($ex->equipment ?? ''));
+            $ex->update([
+                'muscle_group' => $muscleGroup,
+                'category' => $category,
+                'equipment' => $equipment,
+                'thumbnail_url' => $thumb,
+                'is_published' => true,
+                'status' => 'published',
+            ]);
+        });
     }
 }

@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Head, router } from '@inertiajs/react';
 import { BrandLogo } from '@/components/brand-logo';
+import { LoginGreetingModal } from '@/components/onboarding/login-greeting-modal';
+import { MissingBirthdateBanner } from '@/components/onboarding/missing-birthdate-banner';
 import { useAppearance } from '@/hooks/use-appearance';
 import {
     AthleteGlassSurface,
@@ -80,8 +82,8 @@ export function AthleteLayout({
         });
     };
 
-    const toggleTheme = () => {
-        updateAppearance(resolvedAppearance === 'dark' ? 'light' : 'dark');
+    const toggleTheme = (e?: React.MouseEvent<HTMLElement>) => {
+        updateAppearance(resolvedAppearance === 'dark' ? 'light' : 'dark', e);
     };
 
     const handleLogout = (e: React.MouseEvent) => {
@@ -123,7 +125,12 @@ export function AthleteLayout({
     ];
 
     // Is the user currently on one of the extended tabs inside "More"?
-    const isMoreActive = ['profile', 'finance', 'lostfound', 'exercises'].includes(activeTab);
+    const isMoreActive = [
+        'profile',
+        'finance',
+        'lostfound',
+        'exercises',
+    ].includes(activeTab);
 
     // Desktop Rail Navigation Items (separated cleanly, Gym & Profile are independent!)
     const desktopPrimaryDestinations = [
@@ -179,14 +186,54 @@ export function AthleteLayout({
 
     // All options for the mobile slide-over sidebar drawer
     const drawerOptions = [
-        { id: 'overview', label: 'Home Dashboard', icon: Home, desc: "Today's workout & digital pass" },
-        { id: 'mygym', label: 'My Gym Facility', icon: Building2, desc: 'Facility details & membership pass' },
-        { id: 'fitness', label: 'Workout Tracker', icon: Dumbbell, desc: 'Routines, active split & log sets' },
-        { id: 'exercises', label: 'Exercise Library', icon: Sparkles, desc: 'Exercise catalog with form cues' },
-        { id: 'biometrics', label: 'Body Progress', icon: TrendingUp, desc: 'Weight log & body composition' },
-        { id: 'finance', label: 'Activity & Invoices', icon: Clock, desc: 'Invoices, dues & attendance' },
-        { id: 'lostfound', label: 'Lost & Found', icon: HelpCircle, desc: 'Reported facility lost items' },
-        { id: 'profile', label: 'Athlete Profile', icon: User, desc: 'Personal details & emergency contact' },
+        {
+            id: 'overview',
+            label: 'Home Dashboard',
+            icon: Home,
+            desc: "Today's workout & digital pass",
+        },
+        {
+            id: 'mygym',
+            label: 'My Gym Facility',
+            icon: Building2,
+            desc: 'Facility details & membership pass',
+        },
+        {
+            id: 'fitness',
+            label: 'Workout Tracker',
+            icon: Dumbbell,
+            desc: 'Routines, active split & log sets',
+        },
+        {
+            id: 'exercises',
+            label: 'Exercise Library',
+            icon: Sparkles,
+            desc: 'Exercise catalog with form cues',
+        },
+        {
+            id: 'biometrics',
+            label: 'Body Progress',
+            icon: TrendingUp,
+            desc: 'Weight log & body composition',
+        },
+        {
+            id: 'finance',
+            label: 'Activity & Invoices',
+            icon: Clock,
+            desc: 'Invoices, dues & attendance',
+        },
+        {
+            id: 'lostfound',
+            label: 'Lost & Found',
+            icon: HelpCircle,
+            desc: 'Reported facility lost items',
+        },
+        {
+            id: 'profile',
+            label: 'Athlete Profile',
+            icon: User,
+            desc: 'Personal details & emergency contact',
+        },
     ];
 
     const athleteInitials = user?.name
@@ -199,24 +246,24 @@ export function AthleteLayout({
         : 'FF';
 
     return (
-        <div className="min-h-screen bg-background text-foreground flex flex-col antialiased selection:bg-brand-red selection:text-white">
+        <div className="flex min-h-screen flex-col bg-background text-foreground antialiased selection:bg-brand-red selection:text-white">
             <Head title={`${title} — FitForge`} />
 
             {/* =========================================================================
                 1. MOBILE & TABLET TOP GLASS BAR (< 1024px)
                 Clean, high-performance top bar with Brand Logo, Gym Pill, QR Pass & Drawer
                 ========================================================================= */}
-            <header className="lg:hidden sticky top-0 z-30 w-full px-4 pt-3 pb-2.5 backdrop-blur-xl bg-background/80 supports-[not(backdrop-filter:blur(1px))]:bg-background border-b border-border/40 transition-colors">
-                <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
+            <header className="liquid-glass-bar sticky top-0 z-30 w-full px-4 pt-3 pb-2.5 transition-colors supports-[not(backdrop-filter:blur(1px))]:bg-background lg:hidden">
+                <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
                     {/* Brand Logo & Gym */}
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex min-w-0 items-center gap-2.5">
                         <button
                             type="button"
                             onClick={() => handleSelectTab('overview')}
-                            className="flex items-center gap-2 shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-brand-red rounded-full"
+                            className="flex shrink-0 items-center gap-2 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-brand-red"
                         >
                             <BrandLogo variant="symbol" size="sm" />
-                            <span className="font-extrabold tracking-tight text-sm text-foreground hidden sm:inline italic">
+                            <span className="hidden text-sm font-extrabold tracking-tight text-foreground italic sm:inline">
                                 FITFORGE
                             </span>
                         </button>
@@ -224,28 +271,31 @@ export function AthleteLayout({
                         <button
                             type="button"
                             onClick={() => handleSelectTab('mygym')}
-                            className="truncate text-left outline-none focus-visible:ring-2 focus-visible:ring-brand-red rounded-full"
+                            className="truncate rounded-full text-left outline-none focus-visible:ring-2 focus-visible:ring-brand-red"
                         >
                             <AthletePill
-                                variant={activeTab === 'mygym' ? 'red' : 'glass'}
+                                variant={
+                                    activeTab === 'mygym' ? 'red' : 'glass'
+                                }
                                 icon={Building2}
-                                className="truncate max-w-[150px] sm:max-w-[200px]"
+                                className="max-w-[150px] truncate sm:max-w-[200px]"
                             >
                                 {gymName}
                             </AthletePill>
                         </button>
                     </div>
 
-                    {/* Quick Controls: QR Pass, Theme Toggle & Menu Drawer Trigger */}
-                    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                    {/* Quick Controls: QR Scanner, Theme Toggle & Menu Drawer Trigger */}
+                    <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                         {onOpenQrPass && (
                             <button
                                 type="button"
                                 onClick={onOpenQrPass}
-                                title="Show Digital Pass"
-                                className="h-9 w-9 rounded-full flex items-center justify-center text-brand-red hover:bg-brand-red/10 transition-colors"
+                                title="Scan Gym Kiosk QR"
+                                className="flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-brand-red/30 bg-brand-red/12 px-3 text-xs font-bold text-brand-red transition-colors hover:bg-brand-red/20 active:scale-95"
                             >
-                                <QrCode className="h-4.5 w-4.5" />
+                                <QrCode className="h-4 w-4 shrink-0" />
+                                <span>Scan QR</span>
                             </button>
                         )}
 
@@ -253,15 +303,19 @@ export function AthleteLayout({
                             type="button"
                             onClick={toggleTheme}
                             title="Toggle Theme"
-                            className="h-9 w-9 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+                            className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
                         >
-                            {resolvedAppearance === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                            {resolvedAppearance === 'dark' ? (
+                                <Sun className="h-4 w-4" />
+                            ) : (
+                                <Moon className="h-4 w-4" />
+                            )}
                         </button>
 
                         <button
                             type="button"
                             onClick={() => setMobileMenuOpen(true)}
-                            className="h-9 w-9 rounded-full bg-brand-red text-white font-mono text-xs font-bold flex items-center justify-center border border-white/20 shadow-xs focus-visible:ring-2 focus-visible:ring-brand-red outline-none"
+                            className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-brand-red font-mono text-xs font-bold text-white shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-brand-red"
                             aria-label="Open Full Menu"
                         >
                             {athleteInitials}
@@ -277,35 +331,39 @@ export function AthleteLayout({
             <aside
                 aria-label="Athlete Primary Navigation"
                 className={cn(
-                    'hidden lg:flex fixed left-5 top-5 bottom-5 z-40 flex-col justify-between transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]',
-                    desktopExpanded ? 'w-64' : 'w-20'
+                    'fixed top-5 bottom-5 left-5 z-40 hidden flex-col justify-between transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] lg:flex',
+                    desktopExpanded ? 'w-64' : 'w-20',
                 )}
             >
                 <AthleteGlassSurface
                     elevation="floating"
                     rounded="nav"
-                    className="h-full flex flex-col justify-between p-3.5 border-border/80 shadow-[0_8px_32px_-6px_rgba(0,0,0,0.5)]"
+                    className="flex h-full flex-col justify-between border-border/80 p-3.5 shadow-[0_8px_32px_-6px_rgba(0,0,0,0.5)]"
                 >
                     {/* Top: Logo & Expansion Toggle */}
                     <div className="space-y-4">
                         <div
                             className={cn(
                                 'flex items-center justify-between px-2 pt-2 pb-1',
-                                !desktopExpanded && 'flex-col gap-2'
+                                !desktopExpanded && 'flex-col gap-2',
                             )}
                         >
                             <button
                                 type="button"
                                 onClick={() => handleSelectTab('overview')}
-                                className="flex items-center gap-3 group outline-none focus-visible:ring-2 focus-visible:ring-brand-red rounded-[12px]"
+                                className="group flex items-center gap-3 rounded-[12px] outline-none focus-visible:ring-2 focus-visible:ring-brand-red"
                             >
-                                <BrandLogo variant="symbol" size="sm" className="group-hover:scale-105 transition-transform" />
+                                <BrandLogo
+                                    variant="symbol"
+                                    size="sm"
+                                    className="transition-transform group-hover:scale-105"
+                                />
                                 {desktopExpanded && (
                                     <div className="flex flex-col text-left">
-                                        <span className="font-extrabold tracking-tight text-sm text-foreground italic">
+                                        <span className="text-sm font-extrabold tracking-tight text-foreground italic">
                                             FITFORGE
                                         </span>
-                                        <span className="text-[10px] font-semibold text-brand-red uppercase tracking-wider">
+                                        <span className="text-[10px] font-semibold tracking-wider text-brand-red uppercase">
                                             Athlete
                                         </span>
                                     </div>
@@ -315,11 +373,23 @@ export function AthleteLayout({
                             <button
                                 type="button"
                                 onClick={toggleDesktopRail}
-                                title={desktopExpanded ? 'Collapse Navigation' : 'Expand Navigation'}
-                                aria-label={desktopExpanded ? 'Collapse Navigation' : 'Expand Navigation'}
-                                className="h-7 w-7 rounded-full inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+                                title={
+                                    desktopExpanded
+                                        ? 'Collapse Navigation'
+                                        : 'Expand Navigation'
+                                }
+                                aria-label={
+                                    desktopExpanded
+                                        ? 'Collapse Navigation'
+                                        : 'Expand Navigation'
+                                }
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
                             >
-                                {desktopExpanded ? <ChevronLeft className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                                {desktopExpanded ? (
+                                    <ChevronLeft className="h-4 w-4" />
+                                ) : (
+                                    <ChevronRight className="h-4 w-4" />
+                                )}
                             </button>
                         </div>
 
@@ -329,17 +399,28 @@ export function AthleteLayout({
                                 type="button"
                                 onClick={() => handleSelectTab('mygym')}
                                 className={cn(
-                                    'w-full text-left p-2.5 rounded-[16px] border transition-colors group flex items-center justify-between',
+                                    'group flex w-full items-center justify-between rounded-[16px] border p-2.5 text-left transition-colors',
                                     activeTab === 'mygym'
-                                        ? 'bg-brand-red/10 border-brand-red/40 text-brand-red'
-                                        : 'bg-muted/40 hover:bg-muted/70 border-border/60 text-foreground'
+                                        ? 'border-brand-red/40 bg-brand-red/10 text-brand-red'
+                                        : 'border-border/60 bg-muted/40 text-foreground hover:bg-muted/70',
                                 )}
                             >
-                                <div className="flex items-center gap-2 min-w-0">
-                                    <Building2 className={cn('h-4 w-4 shrink-0', activeTab === 'mygym' ? 'text-brand-red' : 'text-muted-foreground')} />
+                                <div className="flex min-w-0 items-center gap-2">
+                                    <Building2
+                                        className={cn(
+                                            'h-4 w-4 shrink-0',
+                                            activeTab === 'mygym'
+                                                ? 'text-brand-red'
+                                                : 'text-muted-foreground',
+                                        )}
+                                    />
                                     <div className="truncate">
-                                        <div className="text-[11px] font-bold truncate">{gymName}</div>
-                                        <div className="text-[10px] text-muted-foreground capitalize">{passStatus} Member</div>
+                                        <div className="truncate text-[11px] font-bold">
+                                            {gymName}
+                                        </div>
+                                        <div className="text-[10px] text-muted-foreground capitalize">
+                                            {passStatus} Member
+                                        </div>
                                     </div>
                                 </div>
                             </button>
@@ -350,10 +431,10 @@ export function AthleteLayout({
                                     onClick={() => handleSelectTab('mygym')}
                                     title={gymName}
                                     className={cn(
-                                        'h-10 w-10 rounded-full flex items-center justify-center border transition-colors',
+                                        'flex h-10 w-10 items-center justify-center rounded-full border transition-colors',
                                         activeTab === 'mygym'
-                                            ? 'bg-brand-red text-white border-brand-red shadow-xs'
-                                            : 'bg-muted/50 hover:bg-muted border-border text-foreground'
+                                            ? 'border-brand-red bg-brand-red text-white shadow-xs'
+                                            : 'border-border bg-muted/50 text-foreground hover:bg-muted',
                                     )}
                                 >
                                     <Building2 className="h-4 w-4" />
@@ -362,9 +443,10 @@ export function AthleteLayout({
                         )}
 
                         {/* Desktop Navigation Items */}
-                        <div className="space-y-1 pt-1 overflow-y-auto no-scrollbar max-h-[calc(100vh-280px)]">
+                        <div className="no-scrollbar max-h-[calc(100vh-280px)] space-y-1 overflow-y-auto pt-1">
                             {desktopPrimaryDestinations.map((dest) => {
-                                const isCurrent = dest.matchTabs.includes(activeTab);
+                                const isCurrent =
+                                    dest.matchTabs.includes(activeTab);
                                 return (
                                     <AthleteNavigationItem
                                         key={dest.id}
@@ -372,7 +454,11 @@ export function AthleteLayout({
                                         label={dest.label}
                                         icon={dest.icon}
                                         isActive={isCurrent}
-                                        mode={desktopExpanded ? 'desktop-expanded' : 'desktop-compact'}
+                                        mode={
+                                            desktopExpanded
+                                                ? 'desktop-expanded'
+                                                : 'desktop-compact'
+                                        }
                                         onClick={() => handleSelectTab(dest.id)}
                                     />
                                 );
@@ -381,36 +467,45 @@ export function AthleteLayout({
                     </div>
 
                     {/* Bottom: Digital Pass, Theme & Logout */}
-                    <div className="pt-3 border-t border-border/50 space-y-2">
+                    <div className="space-y-2 border-t border-border/50 pt-3">
                         {onOpenQrPass && (
                             <button
                                 type="button"
                                 onClick={onOpenQrPass}
                                 className={cn(
-                                    'w-full flex items-center gap-3 p-2.5 rounded-[16px] text-xs font-bold text-brand-red bg-brand-red/10 hover:bg-brand-red/20 border border-brand-red/30 transition-all active:scale-[0.98]',
-                                    !desktopExpanded && 'justify-center p-2'
+                                    'flex w-full items-center gap-3 rounded-[16px] border border-brand-red/30 bg-brand-red/10 p-2.5 text-xs font-bold text-brand-red transition-all hover:bg-brand-red/20 active:scale-[0.98]',
+                                    !desktopExpanded && 'justify-center p-2',
                                 )}
                             >
                                 <QrCode className="h-4 w-4 shrink-0" />
-                                {desktopExpanded && <span>Digital Pass</span>}
+                                {desktopExpanded && <span>Scan Kiosk QR</span>}
                             </button>
                         )}
 
-                        <div className={cn('flex items-center justify-between', !desktopExpanded && 'flex-col gap-2')}>
+                        <div
+                            className={cn(
+                                'flex items-center justify-between',
+                                !desktopExpanded && 'flex-col gap-2',
+                            )}
+                        >
                             <button
                                 type="button"
                                 onClick={toggleTheme}
                                 title="Toggle Dark/Light Mode"
-                                className="h-9 w-9 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+                                className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
                             >
-                                {resolvedAppearance === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                                {resolvedAppearance === 'dark' ? (
+                                    <Sun className="h-4 w-4" />
+                                ) : (
+                                    <Moon className="h-4 w-4" />
+                                )}
                             </button>
 
                             <button
                                 type="button"
                                 onClick={handleLogout}
                                 title="Sign Out of FitForge"
-                                className="h-9 w-9 rounded-full flex items-center justify-center text-muted-foreground hover:text-red-500 hover:bg-red-500/10 transition-colors"
+                                className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-red-500/10 hover:text-red-500"
                             >
                                 <LogOut className="h-4 w-4" />
                             </button>
@@ -428,7 +523,7 @@ export function AthleteLayout({
                 ========================================================================= */}
             <main
                 className={cn(
-                    'flex-1 w-full transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]',
+                    'w-full flex-1 transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]',
                     // Desktop left clearance for fixed vertical rail
                     desktopExpanded ? 'lg:pl-72' : 'lg:pl-28',
                     // Responsive content horizontal padding
@@ -436,10 +531,12 @@ export function AthleteLayout({
                     // Top spacing
                     'pt-4 sm:pt-6 lg:pt-6',
                     // Mobile & tablet bottom clearance for the floating bottom bar (with safe area)
-                    'pb-28 sm:pb-32 lg:pb-8'
+                    'pb-28 sm:pb-32 lg:pb-8',
                 )}
             >
-                <div className="max-w-[1400px] mx-auto w-full">
+                <div className="mx-auto w-full max-w-[1400px]">
+                    <LoginGreetingModal />
+                    <MissingBirthdateBanner />
                     {children}
                 </div>
             </main>
@@ -451,12 +548,12 @@ export function AthleteLayout({
                 ========================================================================= */}
             <nav
                 aria-label="Mobile Bottom Navigation"
-                className="lg:hidden fixed bottom-3 inset-x-3 sm:inset-x-6 z-40 pointer-events-none pb-[env(safe-area-inset-bottom)]"
+                className="pointer-events-none fixed inset-x-3 bottom-3 z-40 pb-[env(safe-area-inset-bottom)] sm:inset-x-6 lg:hidden"
             >
                 <AthleteGlassSurface
                     elevation="floating"
                     rounded="full"
-                    className="pointer-events-auto h-16 px-1.5 sm:px-3 flex items-center justify-around shadow-[0_12px_40px_rgba(0,0,0,0.5)] border-border/80"
+                    className="pointer-events-auto flex h-16 items-center justify-around border-border/80 px-1.5 shadow-[0_12px_40px_rgba(0,0,0,0.5)] sm:px-3"
                 >
                     {/* 1. Home */}
                     {mobileBottomDestinations.map((dest) => {
@@ -481,16 +578,20 @@ export function AthleteLayout({
                         aria-label="More Menu Options"
                         aria-current={isMoreActive ? 'page' : undefined}
                         className={cn(
-                            'flex flex-col items-center justify-center flex-1 h-full min-h-[44px] py-1.5 px-2 select-none relative',
-                            'transition-all duration-200 outline-none active:scale-95 group',
-                            isMoreActive ? 'text-brand-red font-bold' : 'text-muted-foreground hover:text-foreground'
+                            'relative flex h-full min-h-[44px] flex-1 flex-col items-center justify-center px-2 py-1.5 select-none',
+                            'group transition-all duration-200 outline-none active:scale-95',
+                            isMoreActive
+                                ? 'font-bold text-brand-red'
+                                : 'text-muted-foreground hover:text-foreground',
                         )}
                     >
                         <div className="relative">
                             <Menu
                                 className={cn(
                                     'h-5 w-5 transition-transform duration-200',
-                                    isMoreActive ? 'scale-110 text-brand-red' : 'group-hover:scale-105'
+                                    isMoreActive
+                                        ? 'scale-110 text-brand-red'
+                                        : 'group-hover:scale-105',
                                 )}
                             />
                             {isMoreActive && (
@@ -499,8 +600,10 @@ export function AthleteLayout({
                         </div>
                         <span
                             className={cn(
-                                'text-[10px] mt-1 tracking-tight leading-none transition-all duration-200',
-                                isMoreActive ? 'font-bold text-brand-red' : 'font-medium'
+                                'mt-1 text-[10px] leading-none tracking-tight transition-all duration-200',
+                                isMoreActive
+                                    ? 'font-bold text-brand-red'
+                                    : 'font-medium',
                             )}
                         >
                             More
@@ -509,7 +612,7 @@ export function AthleteLayout({
                         {isMoreActive && (
                             <div
                                 aria-hidden="true"
-                                className="absolute -bottom-1 w-6 h-1 rounded-full bg-brand-red shadow-[0_0_8px_rgba(240,24,36,0.6)]"
+                                className="absolute -bottom-1 h-1 w-6 rounded-full bg-brand-red shadow-[0_0_8px_rgba(240,24,36,0.6)]"
                             />
                         )}
                     </button>
@@ -522,33 +625,37 @@ export function AthleteLayout({
                 Displays all available tabs and quick controls in a premium liquid glass sheet.
                 ========================================================================= */}
             {mobileMenuOpen && (
-                <div className="lg:hidden fixed inset-0 z-50">
+                <div className="fixed inset-0 z-50 lg:hidden">
                     {/* Backdrop */}
                     <div
-                        className="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity animate-in fade-in duration-200"
+                        className="fixed inset-0 animate-in bg-black/60 backdrop-blur-sm transition-opacity duration-200 fade-in"
                         onClick={() => setMobileMenuOpen(false)}
                         aria-hidden="true"
                     />
 
                     {/* Drawer panel */}
-                    <div className="fixed right-0 top-0 bottom-0 w-84 max-w-[85vw] bg-card/95 backdrop-blur-2xl border-l border-border shadow-2xl p-5 flex flex-col justify-between animate-in slide-in-from-right duration-200">
+                    <div className="fixed top-0 right-0 bottom-0 flex w-84 max-w-[85vw] animate-in flex-col justify-between border-l border-border bg-card/95 p-5 shadow-2xl backdrop-blur-2xl duration-200 slide-in-from-right">
                         {/* Drawer Header */}
                         <div className="space-y-4">
-                            <div className="flex items-center justify-between pb-3 border-b border-border/60">
+                            <div className="flex items-center justify-between border-b border-border/60 pb-3">
                                 <div className="flex items-center gap-3">
-                                    <div className="h-10 w-10 rounded-full bg-brand-red text-white font-mono text-sm font-bold flex items-center justify-center border border-white/20 shadow-xs">
+                                    <div className="flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-brand-red font-mono text-sm font-bold text-white shadow-xs">
                                         {athleteInitials}
                                     </div>
                                     <div className="min-w-0">
-                                        <div className="font-bold text-sm text-foreground truncate">{user?.name || 'Athlete'}</div>
-                                        <div className="text-[11px] text-muted-foreground truncate">{user?.email || 'FitForge Member'}</div>
+                                        <div className="truncate text-sm font-bold text-foreground">
+                                            {user?.name || 'Athlete'}
+                                        </div>
+                                        <div className="truncate text-[11px] text-muted-foreground">
+                                            {user?.email || 'FitForge Member'}
+                                        </div>
                                     </div>
                                 </div>
 
                                 <button
                                     type="button"
                                     onClick={() => setMobileMenuOpen(false)}
-                                    className="h-8 w-8 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+                                    className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
                                     aria-label="Close Menu"
                                 >
                                     <X className="h-5 w-5" />
@@ -556,25 +663,29 @@ export function AthleteLayout({
                             </div>
 
                             {/* Active Facility Box */}
-                            <div className="p-3 rounded-[16px] bg-muted/40 border border-border/60 flex items-center justify-between">
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                    <Building2 className="h-4 w-4 text-brand-red shrink-0" />
+                            <div className="flex items-center justify-between rounded-[16px] border border-border/60 bg-muted/40 p-3">
+                                <div className="flex min-w-0 items-center gap-2.5">
+                                    <Building2 className="h-4 w-4 shrink-0 text-brand-red" />
                                     <div className="truncate">
-                                        <div className="text-xs font-bold text-foreground truncate">{gymName}</div>
-                                        <div className="text-[10px] text-muted-foreground capitalize">{passStatus} Member</div>
+                                        <div className="truncate text-xs font-bold text-foreground">
+                                            {gymName}
+                                        </div>
+                                        <div className="text-[10px] text-muted-foreground capitalize">
+                                            {passStatus} Member
+                                        </div>
                                     </div>
                                 </div>
                                 <button
                                     type="button"
                                     onClick={() => handleSelectTab('mygym')}
-                                    className="text-[11px] font-bold text-brand-red hover:underline shrink-0"
+                                    className="shrink-0 text-[11px] font-bold text-brand-red hover:underline"
                                 >
                                     Facility
                                 </button>
                             </div>
 
                             {/* Menu Options List */}
-                            <div className="space-y-1 pt-1 overflow-y-auto max-h-[calc(100vh-280px)] pr-1">
+                            <div className="max-h-[calc(100vh-280px)] space-y-1 overflow-y-auto pt-1 pr-1">
                                 {drawerOptions.map((opt) => {
                                     const isCurrent = activeTab === opt.id;
                                     const IconComponent = opt.icon;
@@ -582,18 +693,36 @@ export function AthleteLayout({
                                         <button
                                             key={opt.id}
                                             type="button"
-                                            onClick={() => handleSelectTab(opt.id)}
+                                            onClick={() =>
+                                                handleSelectTab(opt.id)
+                                            }
                                             className={cn(
-                                                'w-full flex items-center gap-3 p-3 rounded-[16px] text-left transition-all active:scale-[0.98]',
+                                                'flex w-full items-center gap-3 rounded-[16px] p-3 text-left transition-all active:scale-[0.98]',
                                                 isCurrent
                                                     ? 'bg-brand-red text-white shadow-sm'
-                                                    : 'hover:bg-muted/60 text-foreground'
+                                                    : 'text-foreground hover:bg-muted/60',
                                             )}
                                         >
-                                            <IconComponent className={cn('h-4.5 w-4.5 shrink-0', isCurrent ? 'text-white' : 'text-brand-red')} />
-                                            <div className="flex-1 min-w-0">
-                                                <div className="text-xs font-semibold truncate leading-snug">{opt.label}</div>
-                                                <div className={cn('text-[10px] truncate leading-tight', isCurrent ? 'text-white/80' : 'text-muted-foreground')}>
+                                            <IconComponent
+                                                className={cn(
+                                                    'h-4.5 w-4.5 shrink-0',
+                                                    isCurrent
+                                                        ? 'text-white'
+                                                        : 'text-brand-red',
+                                                )}
+                                            />
+                                            <div className="min-w-0 flex-1">
+                                                <div className="truncate text-xs leading-snug font-semibold">
+                                                    {opt.label}
+                                                </div>
+                                                <div
+                                                    className={cn(
+                                                        'truncate text-[10px] leading-tight',
+                                                        isCurrent
+                                                            ? 'text-white/80'
+                                                            : 'text-muted-foreground',
+                                                    )}
+                                                >
                                                     {opt.desc}
                                                 </div>
                                             </div>
@@ -604,7 +733,7 @@ export function AthleteLayout({
                         </div>
 
                         {/* Drawer Footer Controls */}
-                        <div className="pt-4 border-t border-border/60 space-y-2">
+                        <div className="space-y-2 border-t border-border/60 pt-4">
                             {onOpenQrPass && (
                                 <button
                                     type="button"
@@ -612,10 +741,10 @@ export function AthleteLayout({
                                         setMobileMenuOpen(false);
                                         onOpenQrPass();
                                     }}
-                                    className="w-full flex items-center justify-center gap-2 p-2.5 rounded-full bg-brand-red/10 text-brand-red border border-brand-red/30 text-xs font-bold hover:bg-brand-red/20 transition-colors"
+                                    className="flex w-full items-center justify-center gap-2 rounded-full border border-brand-red/30 bg-brand-red/10 p-2.5 text-xs font-bold text-brand-red transition-colors hover:bg-brand-red/20"
                                 >
                                     <QrCode className="h-4 w-4" />
-                                    <span>Show Digital Member Pass</span>
+                                    <span>Scan Gym Kiosk QR</span>
                                 </button>
                             )}
 
@@ -623,16 +752,24 @@ export function AthleteLayout({
                                 <button
                                     type="button"
                                     onClick={toggleTheme}
-                                    className="flex items-center gap-2 h-10 px-3.5 rounded-full bg-muted/60 text-foreground text-xs font-medium hover:bg-muted transition-colors"
+                                    className="flex h-10 items-center gap-2 rounded-full bg-muted/60 px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
                                 >
-                                    {resolvedAppearance === 'dark' ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-sky-400" />}
-                                    <span>{resolvedAppearance === 'dark' ? 'Light Mode' : 'Dark Mode'}</span>
+                                    {resolvedAppearance === 'dark' ? (
+                                        <Sun className="h-4 w-4 text-amber-400" />
+                                    ) : (
+                                        <Moon className="h-4 w-4 text-sky-400" />
+                                    )}
+                                    <span>
+                                        {resolvedAppearance === 'dark'
+                                            ? 'Light Mode'
+                                            : 'Dark Mode'}
+                                    </span>
                                 </button>
 
                                 <button
                                     type="button"
                                     onClick={handleLogout}
-                                    className="flex items-center gap-1.5 h-10 px-3.5 rounded-full bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20 text-xs font-semibold hover:bg-red-500/20 transition-colors"
+                                    className="flex h-10 items-center gap-1.5 rounded-full border border-red-500/20 bg-red-500/10 px-3.5 text-xs font-semibold text-red-600 transition-colors hover:bg-red-500/20 dark:text-red-400"
                                 >
                                     <LogOut className="h-4 w-4" />
                                     <span>Sign Out</span>

@@ -3,8 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\Gym;
+use App\Models\GymApplication;
+use App\Models\SaasPlan;
 use App\Models\User;
 use App\Services\PlatformAuditService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -42,16 +45,21 @@ class GymRegistrationController extends Controller
             'owner_email' => ['required', 'string', 'email', 'max:255'],
             'password' => ['required', 'confirmed', Password::default()],
             'owner_phone' => ['nullable', 'string', 'max:30'],
+            'owner_birthdate' => ['nullable', 'date', 'before:today'],
+            'owner_gender' => ['nullable', 'string', 'in:male,female,other'],
 
-            // Step 3: Policies & Branding
+            // Step 3: Personal Branding
             'brand_color' => ['nullable', 'string', 'max:20'],
+            'secondary_color' => ['nullable', 'string', 'max:20'],
+            'logo' => ['nullable', 'file', 'mimes:jpeg,jpg,png,webp,svg', 'max:2048'],
             'min_initial_payment_type' => ['nullable', 'in:percentage,fixed'],
             'min_initial_payment_val' => ['nullable', 'numeric', 'min:0'],
         ]);
 
         $slug = strtolower(trim($validated['slug']));
         $currencySymbol = $validated['currency_symbol'] ?? '₹';
-        $brandColor = $validated['brand_color'] ?? '#6366f1';
+        $brandColor = ! empty($validated['brand_color']) ? trim((string) $validated['brand_color']) : '#F01824';
+        $secondaryColor = ! empty($validated['secondary_color']) ? trim((string) $validated['secondary_color']) : null;
         $paymentType = $validated['min_initial_payment_type'] ?? 'percentage';
         $paymentVal = (float) ($validated['min_initial_payment_val'] ?? 50.0);
         $normalizedOwnerEmail = strtolower(trim((string) $validated['owner_email']));
@@ -63,7 +71,7 @@ class GymRegistrationController extends Controller
             // Gap B: Existing global identity enrollment requires authentication as that account
             // An unauthenticated person must never be able to associate an existing account with another gym.
             // Safe generic message avoids disclosing account existence.
-            if (!auth()->check() || auth()->user()->id !== $existingUser->id) {
+            if (! auth()->check() || auth()->user()->id !== $existingUser->id) {
                 return back()->withErrors([
                     'owner_email' => 'Unable to complete registration with the provided details. Please check your information or sign in if you already have an account.',
                 ])->withInput($request->except(['password', 'password_confirmation']));
@@ -80,10 +88,16 @@ class GymRegistrationController extends Controller
         $owner = null;
         $gym = null;
 
-        DB::transaction(function () use ($request, $validated, $slug, $currencySymbol, $brandColor, $paymentType, $paymentVal, $normalizedOwnerEmail, $existingUser, &$owner, &$gym) {
+        DB::transaction(function () use ($request, $validated, $slug, $currencySymbol, $brandColor, $secondaryColor, $paymentType, $paymentVal, $normalizedOwnerEmail, $existingUser, &$owner, &$gym) {
             if ($existingUser) {
                 $owner = $existingUser;
-                // Preserve existing password, global role, and credentials
+                $updates = array_filter([
+                    'birthdate' => empty($owner->birthdate) ? ($validated['owner_birthdate'] ?? null) : null,
+                    'gender' => empty($owner->gender) ? ($validated['owner_gender'] ?? null) : null,
+                ], static fn ($v) => $v !== null);
+                if (! empty($updates)) {
+                    $owner->update($updates);
+                }
             } else {
                 // 1. Create the Gym Owner User
                 $owner = User::create([
@@ -92,13 +106,32 @@ class GymRegistrationController extends Controller
                     'password' => Hash::make($validated['password']),
                     'role' => 'owner',
                     'phone' => $validated['owner_phone'] ?? null,
+                    'birthdate' => $validated['owner_birthdate'] ?? null,
+                    'gender' => $validated['owner_gender'] ?? null,
                     'status' => 'active',
                     'approval_status' => 'pending',
                 ]);
             }
 
             // 2. Create the Gym Tenant in Pending Approval status
-            $qrToken = 'GYM-QR-' . strtoupper(Str::slug($slug)) . '-' . strtoupper(Str::random(6));
+            $qrToken = 'GYM-QR-'.strtoupper(Str::slug($slug)).'-'.strtoupper(Str::random(6));
+
+            $settings = [
+                'currency_symbol' => $currencySymbol,
+                'initial_payment_policy' => [
+                    'type' => $paymentType,
+                    'value' => $paymentVal,
+                ],
+                'kiosk_auto_checkout_hours' => 2,
+                'qr_refresh_seconds' => 30,
+            ];
+
+            if ($secondaryColor) {
+                $settings['brand_palette'] = [
+                    'primary' => $brandColor,
+                    'secondary' => $secondaryColor,
+                ];
+            }
 
             $gym = Gym::create([
                 'name' => $validated['name'],
@@ -113,16 +146,19 @@ class GymRegistrationController extends Controller
                 'email' => $validated['gym_email'] ?? $owner->email,
                 'status' => 'pending',
                 'qr_token' => $qrToken,
-                'settings' => [
-                    'currency_symbol' => $currencySymbol,
-                    'initial_payment_policy' => [
-                        'type' => $paymentType,
-                        'value' => $paymentVal,
-                    ],
-                    'kiosk_auto_checkout_hours' => 2,
-                    'qr_refresh_seconds' => 30,
-                ],
+                'settings' => $settings,
             ]);
+
+            if ($request->hasFile('logo')) {
+                $logoFile = $request->file('logo');
+                $extension = $logoFile->getClientOriginalExtension() ?: 'png';
+                $cleanExt = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $extension)) ?: 'png';
+                $filename = 'logo_'.Str::random(24).".{$cleanExt}";
+                $logoPath = $logoFile->storeAs("gyms/{$gym->id}/branding", $filename, 'public');
+                $gym->update([
+                    'logo_url' => '/storage/'.ltrim($logoPath, '/'),
+                ]);
+            }
 
             // 3. Associate Owner with Gym (only set gym_id if currently null)
             if ($owner->gym_id === null) {
@@ -140,8 +176,8 @@ class GymRegistrationController extends Controller
             ]);
 
             // 4. Create formal GymApplication record for Super Admin review queue
-            $defaultPlan = \App\Models\SaasPlan::where('code', 'pro')->first() ?? \App\Models\SaasPlan::first();
-            \App\Models\GymApplication::create([
+            $defaultPlan = SaasPlan::where('code', 'pro')->first() ?? SaasPlan::first();
+            GymApplication::create([
                 'gym_name' => $validated['name'],
                 'slug' => $slug,
                 'business_type' => 'fitness_club',
@@ -191,6 +227,8 @@ class GymRegistrationController extends Controller
                 'name' => $gym->name,
                 'slug' => $gym->slug,
                 'currency_symbol' => $gym->currency_symbol,
+                'brand_color' => $gym->brand_color,
+                'logo_url' => $gym->logo_url,
                 'status' => $gym->status,
             ] : null,
         ]);
@@ -199,7 +237,7 @@ class GymRegistrationController extends Controller
     /**
      * Check subdomain slug availability in real time.
      */
-    public function checkSlug(Request $request): \Illuminate\Http\JsonResponse
+    public function checkSlug(Request $request): JsonResponse
     {
         $raw = $request->query('slug', '');
         $slug = strtolower(trim($raw));
@@ -212,7 +250,7 @@ class GymRegistrationController extends Controller
             ]);
         }
 
-        if (!preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $slug)) {
+        if (! preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $slug)) {
             return response()->json([
                 'available' => false,
                 'slug' => $slug,
@@ -231,7 +269,7 @@ class GymRegistrationController extends Controller
         $reserved = [
             'www', 'app', 'admin', 'super-admin', 'api', 'platform', 'localhost',
             'fitforge', 'mail', 'test', 'staging', 'portal', 'dashboard', 'auth',
-            'login', 'register', 'kiosk', 'receipt', 'settings'
+            'login', 'register', 'kiosk', 'receipt', 'settings',
         ];
 
         if (in_array($slug, $reserved, true)) {

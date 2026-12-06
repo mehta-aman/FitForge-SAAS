@@ -18,6 +18,7 @@ export interface GymLogoProps {
     imgClassName?: string;
     fallback?: React.ReactNode;
     rounded?: 'md' | 'lg' | 'xl' | '2xl' | 'full';
+    framed?: boolean;
 }
 
 /**
@@ -37,12 +38,15 @@ export function normalizeGymAssetUrl(url?: string | null): string | null {
     return trimmed;
 }
 
-const SIZE_CLASSES: Record<NonNullable<GymLogoProps['size']>, { box: string; fallbackHeight: string }> = {
-    xs: { box: 'h-6 w-6', fallbackHeight: 'h-4 w-auto' },
-    sm: { box: 'h-8 w-8', fallbackHeight: 'h-6 w-auto' },
-    md: { box: 'h-10 w-10', fallbackHeight: 'h-8 w-auto' },
-    lg: { box: 'h-14 w-14', fallbackHeight: 'h-10 w-auto' },
-    xl: { box: 'h-20 w-20', fallbackHeight: 'h-14 w-auto' },
+const SIZE_CLASSES: Record<
+    NonNullable<GymLogoProps['size']>,
+    { img: string; box: string; fallbackHeight: string }
+> = {
+    xs: { img: 'h-6 w-auto max-w-[96px]', box: 'h-6 w-6', fallbackHeight: 'h-4 w-auto' },
+    sm: { img: 'h-8 w-auto max-w-[128px]', box: 'h-8 w-8', fallbackHeight: 'h-6 w-auto' },
+    md: { img: 'h-10 w-auto max-w-[160px]', box: 'h-10 w-10', fallbackHeight: 'h-8 w-auto' },
+    lg: { img: 'h-14 w-auto max-w-[210px]', box: 'h-14 w-14', fallbackHeight: 'h-10 w-auto' },
+    xl: { img: 'h-20 w-auto max-w-[280px]', box: 'h-20 w-20', fallbackHeight: 'h-14 w-auto' },
 };
 
 const ROUNDED_CLASSES: Record<NonNullable<GymLogoProps['rounded']>, string> = {
@@ -65,6 +69,7 @@ export function GymLogo({
     imgClassName,
     fallback,
     rounded = 'xl',
+    framed = false,
 }: GymLogoProps) {
     const rawUrl =
         variant === 'secondary'
@@ -91,24 +96,42 @@ export function GymLogo({
         );
     }
 
+    if (framed) {
+        return (
+            <div
+                className={cn(
+                    'inline-flex shrink-0 items-center justify-center overflow-hidden bg-white/95 dark:bg-slate-900/90 border border-border/70 shadow-sm p-0.5',
+                    sizeSpec.box,
+                    ROUNDED_CLASSES[rounded],
+                    className
+                )}
+            >
+                <img
+                    src={resolvedUrl}
+                    alt={gym?.name ? `${gym.name} Logo` : 'Gym Logo'}
+                    loading="eager"
+                    decoding="async"
+                    onError={() => setFailedUrl(resolvedUrl)}
+                    className={cn('h-full w-full object-contain', imgClassName)}
+                />
+            </div>
+        );
+    }
+
     return (
-        <div
+        <img
+            src={resolvedUrl}
+            alt={gym?.name ? `${gym.name} Logo` : 'Gym Logo'}
+            loading="eager"
+            decoding="async"
+            onError={() => setFailedUrl(resolvedUrl)}
             className={cn(
-                'inline-flex shrink-0 items-center justify-center overflow-hidden bg-white/95 dark:bg-slate-900/90 border border-border/70 shadow-sm p-0.5',
-                sizeSpec.box,
-                ROUNDED_CLASSES[rounded],
-                className
+                'shrink-0 object-contain select-none',
+                sizeSpec.img,
+                className,
+                imgClassName
             )}
-        >
-            <img
-                src={resolvedUrl}
-                alt={gym?.name ? `${gym.name} Logo` : 'Gym Logo'}
-                loading="eager"
-                decoding="async"
-                onError={() => setFailedUrl(resolvedUrl)}
-                className={cn('h-full w-full object-contain', imgClassName)}
-            />
-        </div>
+        />
     );
 }
 

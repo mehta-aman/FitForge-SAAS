@@ -22,6 +22,7 @@ export interface GymData {
     min_initial_payment_val?: number;
     status?: string;
     owner_id?: number;
+    qr_token?: string;
 }
 
 export interface MemberRecord {
@@ -32,7 +33,14 @@ export interface MemberRecord {
     phone: string;
     plan: string;
     status: StatusType;
-    membershipStatus?: 'approved' | 'active' | 'inactive' | 'suspended' | 'rejected' | 'pending' | string;
+    membershipStatus?:
+        | 'approved'
+        | 'active'
+        | 'inactive'
+        | 'suspended'
+        | 'rejected'
+        | 'pending'
+        | string;
     userStatus?: string;
     startDate?: string;
     expiryDate: string;
@@ -158,12 +166,21 @@ export interface PackageItem {
 export interface ExerciseItem {
     id: number;
     name: string;
+    slug?: string;
     category: string;
     equipment: string;
+    muscle_group?: string;
     targetMuscle?: string;
+    secondary_muscles?: string[] | null;
+    movement_pattern?: string;
+    instructions?: string;
     formCue?: string;
+    safety_notes?: string;
     difficulty?: string;
+    difficulty_level?: string;
     videoUrl?: string;
+    video_url?: string;
+    thumbnail_url?: string | null;
 }
 
 export interface WorkoutRoutineSplit {
@@ -206,7 +223,12 @@ export interface LiveDatabase {
         pendingApplications?: number;
     };
     members: MemberRecord[];
-    trainers?: Array<{ id: number; name: string; phone?: string; email?: string }>;
+    trainers?: Array<{
+        id: number;
+        name: string;
+        phone?: string;
+        email?: string;
+    }>;
     attendanceLogs: AttendanceLog[];
     payments: PaymentTransaction[];
     refundRequests: RefundRequest[];
@@ -277,9 +299,49 @@ export interface LiveDatabase {
     };
     memberTasks?: {
         id: number;
+        habit_id?: number | null;
         title: string;
+        category?: string;
+        target_label?: string | null;
         is_completed: boolean;
     }[];
+    memberHabits?: {
+        id: number;
+        title: string;
+        category: string;
+        target_label?: string | null;
+        is_active: boolean;
+        sort_order: number;
+        completed_30d?: number;
+        logged_30d?: number;
+        adherence_pct?: number;
+    }[];
+    memberHabitReport?: {
+        weeklyCompletionPct: number;
+        monthlyCompletionPct: number;
+        totalCompleted30d: number;
+        totalLogged30d: number;
+        activeHabitsCount: number;
+        dailyBreakdown: {
+            date: string;
+            day: string;
+            completed: number;
+            total: number;
+            pct: number;
+        }[];
+        habits: {
+            id: number;
+            title: string;
+            category: string;
+            target_label?: string | null;
+            is_active: boolean;
+            sort_order: number;
+            completed_30d: number;
+            logged_30d: number;
+            adherence_pct: number;
+        }[];
+    } | null;
+    weekCheckInDates?: string[];
     todayVolume?: number;
     reconciliation?: {
         totalCollected: string;
@@ -293,5 +355,22 @@ export interface LiveDatabase {
     canViewGrossFinancials: boolean;
 }
 
-export type DashboardRole = 'owner' | 'manager' | 'trainer' | 'member' | 'super_admin';
-export type DashboardTab = 'overview' | 'members' | 'memberships' | 'attendance' | 'fitness' | 'exercises' | 'staff' | 'biometrics' | 'finance' | 'lostfound' | 'profile' | 'settings';
+export type DashboardRole =
+    | 'owner'
+    | 'manager'
+    | 'trainer'
+    | 'member'
+    | 'super_admin';
+export type DashboardTab =
+    | 'overview'
+    | 'members'
+    | 'memberships'
+    | 'attendance'
+    | 'fitness'
+    | 'exercises'
+    | 'staff'
+    | 'biometrics'
+    | 'finance'
+    | 'lostfound'
+    | 'profile'
+    | 'settings';

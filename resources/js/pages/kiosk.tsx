@@ -1,28 +1,28 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Head, Link } from '@inertiajs/react';
-import { GlassCard } from '@/components/ui/glass-card';
-import { SquircleButton } from '@/components/ui/squircle-button';
-import { PageTransition } from '@/components/ui/animated';
+import { QRCodeSVG } from 'qrcode.react';
 import { GymLogo, useGymFavicon } from '@/components/gym-logo';
+import { PageTransition } from '@/components/ui/animated';
+import { ThemeToggle } from '@/components/ui/theme-toggle';
 import {
-    QrCode,
-    Camera,
-    Sparkles,
-    CheckCircle2,
     AlertTriangle,
-    Clock,
-    Maximize2,
-    Minimize2,
-    Volume2,
-    VolumeX,
-    Building2,
     ArrowLeft,
+    Building2,
+    CheckCircle2,
+    Clock,
     Delete,
     Flame,
+    Maximize2,
+    Minimize2,
+    QrCode,
+    Radio,
     ShieldAlert,
+    Smartphone,
+    Sparkles,
     UserCheck,
-    MapPin,
-    Phone,
+    Volume2,
+    VolumeX,
+    X,
 } from 'lucide-react';
 
 export interface KioskGym {
@@ -37,6 +37,7 @@ export interface KioskGym {
     address?: string | null;
     phone?: string | null;
     operating_hours?: string | null;
+    qr_token?: string;
 }
 
 export interface KioskStation {
@@ -85,6 +86,8 @@ export interface KioskProps {
     isDemo?: boolean;
     gym?: KioskGym;
     kiosk?: KioskStation;
+    kioskScanUrl?: string;
+    latestEventId?: number;
     dailyStats?: DailyStats;
     recentCheckIns?: RecentCheckInItem[];
     auth?: {
@@ -114,7 +117,7 @@ const MOCK_MEMBERS: Record<string, MockMember> = {
         plan: 'Elite Annual VIP',
         status: 'active',
         daysRemaining: 248,
-        avatarColor: 'from-amber-400 to-amber-600',
+        avatarColor: 'from-[#FF2A36] to-[#C9101B]',
         streakDays: 14,
     },
     '88192': {
@@ -150,26 +153,57 @@ const MOCK_MEMBERS: Record<string, MockMember> = {
     },
 };
 
+/**
+ * Multi-Tenant Reception Attendance Kiosk styled in Apple Liquid Glass + FitForge Racing Red.
+ * Supports USB barcode wedges, live device camera QR scanning, numeric touch keypad,
+ * full PC keyboard navigation, Web Audio chimes, and light/dark studio themes.
+ */
 export default function Kiosk(props: KioskProps) {
     const isDemo = Boolean(props.isDemo);
     const gym = props.gym;
     const kiosk = props.kiosk;
 
-    const gymName = gym?.name || (isDemo ? 'FitForge Elite Gym (Demo Sandbox)' : 'FitForge Attendance Kiosk');
-    const stationCode = kiosk?.station_code || (isDemo ? 'KSK-DEMO-01' : 'KSK-STATION-01');
+    const gymName =
+        gym?.name ||
+        (isDemo
+            ? 'FitForge Elite Gym (Demo Sandbox)'
+            : 'FitForge Attendance Kiosk');
+    const stationCode =
+        kiosk?.station_code || (isDemo ? 'KSK-DEMO-01' : 'KSK-STATION-01');
     const stationName = kiosk?.name || 'Reception Kiosk';
-    const brandColor = gym?.brand_color || '#f01824';
+    const brandColor = gym?.brand_color || '#F01824';
     const currencySymbol = gym?.currency_symbol || '₹';
     useGymFavicon(gym?.favicon_url);
 
     const [currentTime, setCurrentTime] = useState<Date>(new Date());
     const [isFullscreen, setIsFullscreen] = useState(false);
-    const [soundEnabled, setSoundEnabled] = useState(kiosk?.sound_enabled ?? true);
+    const [soundEnabled, setSoundEnabled] = useState(
+        kiosk?.sound_enabled ?? true,
+    );
     const [activeTab, setActiveTab] = useState<'qr' | 'keypad'>('qr');
     const [enteredCode, setEnteredCode] = useState<string>('');
     const [activeKeyFlash, setActiveKeyFlash] = useState<string | null>(null);
     const [scanResult, setScanResult] = useState<ScanResultData | null>(null);
     const [countdown, setCountdown] = useState<number>(5);
+    const [liveSyncConnected, setLiveSyncConnected] = useState<boolean>(
+        !isDemo && Boolean(gym?.slug && gym.slug !== 'demo'),
+    );
+
+    // Real-time event tracking refs (prevents duplicate sound chimes on local keypad actions)
+    const latestEventIdRef = useRef<number>(props.latestEventId ?? 0);
+    const localCheckInAtRef = useRef<{
+        action: string;
+        code: string;
+        at: number;
+    } | null>(null);
+    const playChimeRef = useRef<(type: 'success' | 'alert' | 'checkout') => void>(
+        () => {},
+    );
+
+    const kioskQrValue =
+        props.kioskScanUrl ||
+        gym?.qr_token ||
+        (isDemo ? 'GYM-QR-DEMO-SANDBOX' : 'GYM-QR-STATION');
 
     // Race-free refs for fast PC keyboard typing & USB scanner wedge support
     const codeRef = useRef<string>('');
@@ -202,11 +236,11 @@ export default function Kiosk(props: KioskProps) {
             todayCheckIns: isDemo ? 88 : 0,
             activeOnFloor: isDemo ? 14 : 0,
             systemUptime: '100%',
-        }
+        },
     );
 
     const [recentCheckIns, setRecentCheckIns] = useState<RecentCheckInItem[]>(
-        props.recentCheckIns || []
+        props.recentCheckIns || [],
     );
 
     // Live clock update
@@ -214,6 +248,112 @@ export default function Kiosk(props: KioskProps) {
         const timer = setInterval(() => setCurrentTime(new Date()), 1000);
         return () => clearInterval(timer);
     }, []);
+
+    // Real-time DB polling for mobile member QR scans (/api/kiosk/{slug}/live)
+    useEffect(() => {
+        if (isDemo || !gym?.slug || gym.slug === 'demo') return;
+
+        let cancelled = false;
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        let inFlight = false;
+
+        const scheduleNext = (delayMs = 1500) => {
+            if (cancelled) return;
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(() => {
+                void pollLiveFeed();
+            }, delayMs);
+        };
+
+        const pollLiveFeed = async () => {
+            if (cancelled || inFlight) return;
+            if (typeof document !== 'undefined' && document.hidden) {
+                scheduleNext(2000);
+                return;
+            }
+
+            inFlight = true;
+            try {
+                const res = await fetch(
+                    `/api/kiosk/${encodeURIComponent(gym.slug)}/live?after_id=${latestEventIdRef.current}`,
+                    {
+                        credentials: 'same-origin',
+                        headers: { Accept: 'application/json' },
+                    },
+                );
+                if (!res.ok || cancelled) {
+                    setLiveSyncConnected(false);
+                    scheduleNext(3000);
+                    return;
+                }
+
+                const data = await res.json();
+                if (cancelled) return;
+
+                setLiveSyncConnected(true);
+                if (typeof data.latestEventId === 'number') {
+                    latestEventIdRef.current = data.latestEventId;
+                }
+                if (data.dailyStats) {
+                    setStats(data.dailyStats);
+                }
+                if (Array.isArray(data.recentCheckIns)) {
+                    setRecentCheckIns(data.recentCheckIns);
+                }
+
+                if (Array.isArray(data.events) && data.events.length > 0) {
+                    const latestEvent = data.events[data.events.length - 1] as ScanResultData & {
+                        id?: number;
+                    };
+                    const normalizedEventCode = String(
+                        latestEvent.member?.code || '',
+                    )
+                        .replace(/^FF-/i, '')
+                        .trim();
+                    const recentLocal = localCheckInAtRef.current;
+                    const isLocalEcho =
+                        recentLocal &&
+                        Date.now() - recentLocal.at < 6000 &&
+                        recentLocal.action === latestEvent.action &&
+                        recentLocal.code === normalizedEventCode;
+
+                    if (!isLocalEcho) {
+                        if (latestEvent.action === 'checked_in') {
+                            playChimeRef.current('success');
+                        } else if (latestEvent.action === 'checked_out') {
+                            playChimeRef.current('checkout');
+                        } else {
+                            playChimeRef.current('alert');
+                        }
+                        setScanResult(latestEvent);
+                    }
+                }
+            } catch {
+                if (!cancelled) setLiveSyncConnected(false);
+            } finally {
+                inFlight = false;
+                if (!cancelled) scheduleNext(1500);
+            }
+        };
+
+        const handleVisibilityChange = () => {
+            if (!document.hidden && !cancelled) {
+                void pollLiveFeed();
+            }
+        };
+
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+        scheduleNext(1200);
+
+        return () => {
+            cancelled = true;
+            if (timer) clearTimeout(timer);
+            document.removeEventListener(
+                'visibilitychange',
+                handleVisibilityChange,
+            );
+        };
+    }, [isDemo, gym?.slug]);
 
     // Auto-dismiss countdown when result is displayed
     useEffect(() => {
@@ -237,12 +377,14 @@ export default function Kiosk(props: KioskProps) {
     const playChime = (type: 'success' | 'alert' | 'checkout') => {
         if (!soundEnabled) return;
         try {
-            const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+            const AudioContextClass =
+                window.AudioContext ||
+                (window as unknown as { webkitAudioContext: typeof AudioContext })
+                    .webkitAudioContext;
             if (!AudioContextClass) return;
             const ctx = new AudioContextClass();
 
             if (type === 'success') {
-                // Melodic major triad ascending chime: C5 -> E5 -> G5
                 const notes = [523.25, 659.25, 783.99];
                 notes.forEach((freq, i) => {
                     const osc = ctx.createOscillator();
@@ -250,39 +392,58 @@ export default function Kiosk(props: KioskProps) {
                     osc.type = 'sine';
                     osc.frequency.setValueAtTime(freq, ctx.currentTime + i * 0.1);
                     gain.gain.setValueAtTime(0, ctx.currentTime + i * 0.1);
-                    gain.gain.linearRampToValueAtTime(0.25, ctx.currentTime + i * 0.1 + 0.03);
-                    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.1 + 0.35);
+                    gain.gain.linearRampToValueAtTime(
+                        0.25,
+                        ctx.currentTime + i * 0.1 + 0.03,
+                    );
+                    gain.gain.exponentialRampToValueAtTime(
+                        0.001,
+                        ctx.currentTime + i * 0.1 + 0.35,
+                    );
                     osc.connect(gain);
                     gain.connect(ctx.destination);
                     osc.start(ctx.currentTime + i * 0.1);
                     osc.stop(ctx.currentTime + i * 0.1 + 0.4);
                 });
             } else if (type === 'checkout') {
-                // Smooth two-tone checkout chime: D5 -> A5
                 const notes = [587.33, 880.0];
                 notes.forEach((freq, i) => {
                     const osc = ctx.createOscillator();
                     const gain = ctx.createGain();
                     osc.type = 'sine';
-                    osc.frequency.setValueAtTime(freq, ctx.currentTime + i * 0.13);
+                    osc.frequency.setValueAtTime(
+                        freq,
+                        ctx.currentTime + i * 0.13,
+                    );
                     gain.gain.setValueAtTime(0, ctx.currentTime + i * 0.13);
-                    gain.gain.linearRampToValueAtTime(0.25, ctx.currentTime + i * 0.13 + 0.03);
-                    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.13 + 0.38);
+                    gain.gain.linearRampToValueAtTime(
+                        0.25,
+                        ctx.currentTime + i * 0.13 + 0.03,
+                    );
+                    gain.gain.exponentialRampToValueAtTime(
+                        0.001,
+                        ctx.currentTime + i * 0.13 + 0.38,
+                    );
                     osc.connect(gain);
                     gain.connect(ctx.destination);
                     osc.start(ctx.currentTime + i * 0.13);
                     osc.stop(ctx.currentTime + i * 0.13 + 0.45);
                 });
             } else {
-                // Descending warning alert
                 const notes = [440, 349.23, 293.66];
                 notes.forEach((freq, i) => {
                     const osc = ctx.createOscillator();
                     const gain = ctx.createGain();
                     osc.type = 'triangle';
-                    osc.frequency.setValueAtTime(freq, ctx.currentTime + i * 0.12);
+                    osc.frequency.setValueAtTime(
+                        freq,
+                        ctx.currentTime + i * 0.12,
+                    );
                     gain.gain.setValueAtTime(0.3, ctx.currentTime + i * 0.12);
-                    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.12 + 0.28);
+                    gain.gain.exponentialRampToValueAtTime(
+                        0.001,
+                        ctx.currentTime + i * 0.12 + 0.28,
+                    );
                     osc.connect(gain);
                     gain.connect(ctx.destination);
                     osc.start(ctx.currentTime + i * 0.12);
@@ -294,21 +455,32 @@ export default function Kiosk(props: KioskProps) {
         }
     };
 
+    playChimeRef.current = playChime;
+
     // Execute Check-In / Check-Out via Gym Turnstile API
     const performCheckIn = async (memberCode: string) => {
-        const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        const csrfToken = (document.querySelector('meta[name="csrf-token"]') as HTMLMetaElement)?.content || '';
+        const timeStr = new Date().toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+        });
+        const csrfToken =
+            (
+                document.querySelector(
+                    'meta[name="csrf-token"]',
+                ) as HTMLMetaElement
+            )?.content || '';
 
-        const endpoint = gym?.slug && !isDemo
-            ? `/api/kiosk/${gym.slug}/check-in`
-            : '/api/check-in';
+        const endpoint =
+            gym?.slug && !isDemo
+                ? `/api/kiosk/${gym.slug}/check-in`
+                : '/api/check-in';
 
         try {
             const response = await fetch(endpoint, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'Accept': 'application/json',
+                    Accept: 'application/json',
                     'X-CSRF-TOKEN': csrfToken,
                 },
                 body: JSON.stringify({
@@ -323,11 +495,23 @@ export default function Kiosk(props: KioskProps) {
             const data = await response.json();
 
             if (response.ok && data.success) {
+                const resolvedCode = String(data.member?.code || memberCode)
+                    .replace(/^FF-/i, '')
+                    .trim();
+                localCheckInAtRef.current = {
+                    action: data.action || 'checked_in',
+                    code: resolvedCode,
+                    at: Date.now(),
+                };
+
                 if (data.action === 'checked_out') {
                     playChime('checkout');
                     setScanResult({
                         action: 'checked_out',
-                        member: data.member || { name: 'Member', code: memberCode },
+                        member: data.member || {
+                            name: 'Member',
+                            code: memberCode,
+                        },
                         timestamp: timeStr,
                         durationMinutes: data.session_duration_minutes || 45,
                         monthlyVisits: data.monthly_visits || 1,
@@ -336,13 +520,19 @@ export default function Kiosk(props: KioskProps) {
                     });
                     setStats((prev) => ({
                         ...prev,
-                        activeOnFloor: Math.max(0, (data.active_on_floor ?? (prev.activeOnFloor - 1))),
+                        activeOnFloor: Math.max(
+                            0,
+                            data.active_on_floor ?? prev.activeOnFloor - 1,
+                        ),
                     }));
                 } else if (data.action === 'already_checked_in') {
                     playChime('alert');
                     setScanResult({
                         action: 'already_checked_in',
-                        member: data.member || { name: 'Member', code: memberCode },
+                        member: data.member || {
+                            name: 'Member',
+                            code: memberCode,
+                        },
                         timestamp: timeStr,
                         message: data.message,
                     });
@@ -350,7 +540,11 @@ export default function Kiosk(props: KioskProps) {
                     playChime('success');
                     setScanResult({
                         action: 'checked_in',
-                        member: data.member || { name: 'Member', code: memberCode, plan: 'Active Pass' },
+                        member: data.member || {
+                            name: 'Member',
+                            code: memberCode,
+                            plan: 'Active Pass',
+                        },
                         timestamp: timeStr,
                         hasDues: data.has_dues,
                         duesAmount: data.dues_amount,
@@ -371,21 +565,27 @@ export default function Kiosk(props: KioskProps) {
                     setStats((prev) => ({
                         ...prev,
                         todayCheckIns: prev.todayCheckIns + 1,
-                        activeOnFloor: data.active_on_floor ?? (prev.activeOnFloor + 1),
+                        activeOnFloor:
+                            data.active_on_floor ?? prev.activeOnFloor + 1,
                     }));
                 }
             } else {
+                localCheckInAtRef.current = {
+                    action: 'error',
+                    code: memberCode.replace(/^FF-/i, '').trim(),
+                    at: Date.now(),
+                };
                 playChime('alert');
                 setScanResult({
                     action: 'error',
                     member: { name: 'Access Restricted', code: memberCode },
                     timestamp: timeStr,
-                    errorMessage: data.message || 'Access rejected by system policy.',
+                    errorMessage:
+                        data.message || 'Access rejected by system policy.',
                 });
             }
         } catch {
             if (isDemo) {
-                // Local fallback simulation in demo mode only
                 const fallback = MOCK_MEMBERS[memberCode] || {
                     id: '999',
                     code: `FF-${memberCode}`,
@@ -393,7 +593,7 @@ export default function Kiosk(props: KioskProps) {
                     plan: 'General Pass',
                     status: 'active',
                     daysRemaining: 30,
-                    avatarColor: 'from-amber-400 to-amber-600',
+                    avatarColor: 'from-[#FF2A36] to-[#C9101B]',
                     streakDays: 4,
                 };
                 handleCheckInByMember(fallback);
@@ -403,29 +603,42 @@ export default function Kiosk(props: KioskProps) {
                     action: 'error',
                     member: { name: 'Connection Error', code: memberCode },
                     timestamp: timeStr,
-                    errorMessage: 'Unable to communicate with the gym turnstile server. Please ask the front desk reception for assistance.',
+                    errorMessage:
+                        'Unable to communicate with the gym turnstile server. Please ask the front desk reception for assistance.',
                 });
             }
         }
     };
 
     const handleCheckInByMember = (member: MockMember) => {
-        const isExpired = member.status === 'expired' || member.daysRemaining <= 0;
-        const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const isExpired =
+            member.status === 'expired' || member.daysRemaining <= 0;
+        const timeStr = new Date().toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+        });
 
         playChime(isExpired ? 'alert' : 'success');
 
         if (isExpired) {
             setScanResult({
                 action: 'error',
-                member: { name: member.name, code: member.code, plan: member.plan },
+                member: {
+                    name: member.name,
+                    code: member.code,
+                    plan: member.plan,
+                },
                 timestamp: timeStr,
                 errorMessage: `Your ${member.plan} has ended. Please visit reception to settle outstanding renewal dues.`,
             });
         } else {
             setScanResult({
                 action: 'checked_in',
-                member: { name: member.name, code: member.code, plan: member.plan },
+                member: {
+                    name: member.name,
+                    code: member.code,
+                    plan: member.plan,
+                },
                 timestamp: timeStr,
                 streak: member.streakDays,
                 monthlyVisits: 8,
@@ -498,36 +711,48 @@ export default function Kiosk(props: KioskProps) {
 
             const target = e.target as HTMLElement | null;
             const tagName = target?.tagName?.toLowerCase();
-            if (tagName === 'input' || tagName === 'textarea' || tagName === 'select') {
+            if (
+                tagName === 'input' ||
+                tagName === 'textarea' ||
+                tagName === 'select'
+            ) {
                 return;
             }
 
             // 1. If a result modal is open, Escape/Enter/Space dismisses it cleanly
             if (scanResultRef.current) {
-                if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') {
+                if (
+                    e.key === 'Escape' ||
+                    e.key === 'Enter' ||
+                    e.key === ' '
+                ) {
                     e.preventDefault();
                     setScanResult(null);
                 }
                 return;
             }
 
-            const isFocusedButtonOrLink = Boolean(target?.closest('button, a'));
+            const isFocusedButtonOrLink = Boolean(
+                target?.closest('button, a'),
+            );
 
             // 2. Digit keys (0-9 on top row or Numpad) work anywhere on PC
             if (/^[0-9]$/.test(e.key)) {
                 e.preventDefault();
 
-                // If scanning a non-numeric QR/barcode token via USB scanner wedge, append to QR buffer
-                if (activeTabRef.current === 'qr' && qrBufferRef.current.length > 0) {
+                if (
+                    activeTabRef.current === 'qr' &&
+                    qrBufferRef.current.length > 0
+                ) {
                     qrBufferRef.current += e.key;
-                    if (qrResetTimerRef.current) clearTimeout(qrResetTimerRef.current);
+                    if (qrResetTimerRef.current)
+                        clearTimeout(qrResetTimerRef.current);
                     qrResetTimerRef.current = setTimeout(() => {
                         qrBufferRef.current = '';
                     }, 1500);
                     return;
                 }
 
-                // Switch from QR tab to Touch Keypad seamlessly when user types numbers on PC
                 if (activeTabRef.current !== 'keypad') {
                     setActiveTab('keypad');
                     activeTabRef.current = 'keypad';
@@ -539,12 +764,18 @@ export default function Kiosk(props: KioskProps) {
 
             // 3. Backspace deletes last digit
             if (e.key === 'Backspace') {
-                if (activeTabRef.current === 'qr' && qrBufferRef.current.length > 0) {
+                if (
+                    activeTabRef.current === 'qr' &&
+                    qrBufferRef.current.length > 0
+                ) {
                     e.preventDefault();
                     qrBufferRef.current = qrBufferRef.current.slice(0, -1);
                     return;
                 }
-                if (activeTabRef.current === 'keypad' || codeRef.current.length > 0) {
+                if (
+                    activeTabRef.current === 'keypad' ||
+                    codeRef.current.length > 0
+                ) {
                     e.preventDefault();
                     handleKeypadBackspace();
                 }
@@ -561,9 +792,12 @@ export default function Kiosk(props: KioskProps) {
                 return;
             }
 
-            // 5. Enter submits buffered QR scan or keypad code (unless user focused a specific other button)
+            // 5. Enter submits buffered QR scan or keypad code
             if (e.key === 'Enter') {
-                if (activeTabRef.current === 'qr' && qrBufferRef.current.length >= 4) {
+                if (
+                    activeTabRef.current === 'qr' &&
+                    qrBufferRef.current.length >= 4
+                ) {
                     e.preventDefault();
                     const scanned = qrBufferRef.current.trim();
                     qrBufferRef.current = '';
@@ -574,7 +808,8 @@ export default function Kiosk(props: KioskProps) {
                 if (
                     activeTabRef.current === 'keypad' &&
                     codeRef.current.length > 0 &&
-                    (!isFocusedButtonOrLink || target?.getAttribute('data-kiosk-submit') === 'true')
+                    (!isFocusedButtonOrLink ||
+                        target?.getAttribute('data-kiosk-submit') === 'true')
                 ) {
                     e.preventDefault();
                     submitKeypadCode();
@@ -583,7 +818,7 @@ export default function Kiosk(props: KioskProps) {
                 return;
             }
 
-            // 6. Toggle tabs quickly with Q / K or Left / Right arrows when not inside keypad grid
+            // 6. Toggle to Keypad with K
             if (e.key === 'k' || e.key === 'K') {
                 if (!qrBufferRef.current) {
                     e.preventDefault();
@@ -593,20 +828,31 @@ export default function Kiosk(props: KioskProps) {
                 return;
             }
 
-            // 7. Capture USB QR scanner wedge characters on QR tab (e.g., qr_... or FF-...)
-            if (activeTabRef.current === 'qr' && e.key.length === 1 && /^[a-zA-Z0-9\-_]$/.test(e.key)) {
-                if ((e.key === 'm' || e.key === 'M') && qrBufferRef.current === '') {
+            // 7. Capture USB QR scanner wedge characters on QR tab
+            if (
+                activeTabRef.current === 'qr' &&
+                e.key.length === 1 &&
+                /^[a-zA-Z0-9\-_]$/.test(e.key)
+            ) {
+                if (
+                    (e.key === 'm' || e.key === 'M') &&
+                    qrBufferRef.current === ''
+                ) {
                     e.preventDefault();
                     setSoundEnabled((prev) => !prev);
                     return;
                 }
-                if ((e.key === 'f' || e.key === 'F') && qrBufferRef.current === '') {
+                if (
+                    (e.key === 'f' || e.key === 'F') &&
+                    qrBufferRef.current === ''
+                ) {
                     e.preventDefault();
                     toggleFullscreen();
                     return;
                 }
                 qrBufferRef.current += e.key;
-                if (qrResetTimerRef.current) clearTimeout(qrResetTimerRef.current);
+                if (qrResetTimerRef.current)
+                    clearTimeout(qrResetTimerRef.current);
                 qrResetTimerRef.current = setTimeout(() => {
                     qrBufferRef.current = '';
                 }, 1500);
@@ -639,16 +885,32 @@ export default function Kiosk(props: KioskProps) {
     }, []);
 
     // Arrow-key navigation inside the 3x4 keypad grid
-    const keypadOrder = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'backspace'];
+    const keypadOrder = [
+        '1',
+        '2',
+        '3',
+        '4',
+        '5',
+        '6',
+        '7',
+        '8',
+        '9',
+        'clear',
+        '0',
+        'backspace',
+    ];
     const handleKeypadGridArrow = (e: React.KeyboardEvent, keyId: string) => {
         const idx = keypadOrder.indexOf(keyId);
         if (idx === -1) return;
 
         let nextIdx = -1;
         if (e.key === 'ArrowRight') nextIdx = (idx + 1) % keypadOrder.length;
-        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + keypadOrder.length) % keypadOrder.length;
-        else if (e.key === 'ArrowDown') nextIdx = (idx + 3) % keypadOrder.length;
-        else if (e.key === 'ArrowUp') nextIdx = (idx - 3 + keypadOrder.length) % keypadOrder.length;
+        else if (e.key === 'ArrowLeft')
+            nextIdx = (idx - 1 + keypadOrder.length) % keypadOrder.length;
+        else if (e.key === 'ArrowDown')
+            nextIdx = (idx + 3) % keypadOrder.length;
+        else if (e.key === 'ArrowUp')
+            nextIdx = (idx - 3 + keypadOrder.length) % keypadOrder.length;
 
         if (nextIdx !== -1) {
             e.preventDefault();
@@ -657,694 +919,927 @@ export default function Kiosk(props: KioskProps) {
     };
 
     return (
-        <PageTransition className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans select-none overflow-x-hidden antialiased">
+        <div className="relative flex min-h-screen flex-col overflow-x-clip bg-[#EDEDEF] font-sans text-foreground antialiased select-none selection:bg-brand-red/20 selection:text-foreground dark:bg-[#080808]">
             <Head title={`Reception Attendance Kiosk — ${gymName}`} />
 
-            {/* Top Kiosk Bar */}
-            <header className="border-b border-white/10 bg-slate-900/80 backdrop-blur-2xl px-6 py-4 flex items-center justify-between sticky top-0 z-30">
-                <div className="flex items-center gap-4">
-                    <Link
-                        href={gym?.slug && !isDemo ? `/gym/${gym.slug}` : '/'}
-                        className="flex h-10 w-10 items-center justify-center rounded-[14px] bg-white/5 border border-white/10 hover:bg-white/10 text-slate-300 hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
-                        title={gym?.slug && !isDemo ? `Return to ${gymName} Portal` : 'Return to Public Site'}
-                        aria-label={gym?.slug && !isDemo ? `Return to ${gymName} Portal` : 'Return to Public Site'}
-                    >
-                        <ArrowLeft className="h-5 w-5" />
-                    </Link>
+            {/* Atmospheric Refractive Canvas Behind Liquid Glass Surfaces */}
+            <div
+                aria-hidden="true"
+                className="pointer-events-none fixed inset-0 overflow-hidden"
+            >
+                <div className="absolute -top-44 left-1/2 h-[520px] w-[820px] -translate-x-1/2 rounded-full bg-[radial-gradient(circle,rgba(240,24,36,0.22)_0%,rgba(201,16,27,0.08)_45%,transparent_72%)] blur-3xl dark:bg-[radial-gradient(circle,rgba(240,24,36,0.28)_0%,rgba(201,16,27,0.1)_45%,transparent_72%)]" />
+                <div className="absolute top-1/3 -left-36 h-96 w-96 rounded-full bg-[radial-gradient(circle,rgba(240,24,36,0.12)_0%,transparent_70%)] blur-3xl dark:bg-[radial-gradient(circle,rgba(240,24,36,0.16)_0%,transparent_70%)]" />
+                <div className="absolute -right-24 -bottom-24 h-[420px] w-[420px] rounded-full bg-[radial-gradient(circle,rgba(191,192,194,0.34)_0%,transparent_70%)] blur-3xl dark:bg-[radial-gradient(circle,rgba(255,255,255,0.06)_0%,transparent_70%)]" />
+                <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(0,0,0,0.026)_1px,transparent_1px),linear-gradient(to_bottom,rgba(0,0,0,0.026)_1px,transparent_1px)] [mask-image:radial-gradient(ellipse_at_center,black_30%,transparent_80%)] bg-[size:44px_44px] dark:bg-[linear-gradient(to_right,rgba(255,255,255,0.032)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.032)_1px,transparent_1px)]" />
+            </div>
 
-                    <div className="flex items-center gap-3">
+            {/* Fixed Floating Apple Liquid Glass Top Kiosk Bar */}
+            <header className="fixed inset-x-0 top-3 z-40 mx-auto w-full max-w-7xl px-3 sm:top-4 sm:px-6 lg:px-8">
+                <div className="liquid-glass-nav flex h-16 items-center justify-between gap-3 rounded-full px-3.5 sm:h-[70px] sm:px-5">
+                    <div className="flex min-w-0 items-center gap-3">
+                        <Link
+                            href={gym?.slug && !isDemo ? `/gym/${gym.slug}` : '/'}
+                            className="liquid-glass-pill flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:border-brand-red/40 hover:text-brand-red"
+                            title={
+                                gym?.slug && !isDemo
+                                    ? `Return to ${gymName} Portal`
+                                    : 'Return to Public Site'
+                            }
+                            aria-label={
+                                gym?.slug && !isDemo
+                                    ? `Return to ${gymName} Portal`
+                                    : 'Return to Public Site'
+                            }
+                        >
+                            <ArrowLeft className="h-4.5 w-4.5" />
+                        </Link>
+
                         <GymLogo
                             gym={gym}
                             size="md"
                             rounded="lg"
-                            className="drop-shadow-md"
+                            className="shrink-0 drop-shadow-sm"
                         />
-                        <div>
-                            <div className="flex items-center gap-2 flex-wrap">
-                                <span className="type-h4 font-mono text-white tracking-wide">
+
+                        <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <span className="truncate font-mono text-sm font-black tracking-wide text-foreground sm:text-base">
                                     {gymName.toUpperCase()}
                                 </span>
 
-                                <div className="inline-flex items-center gap-1.5 squircle-full bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-0.5 type-pill text-[10px] text-emerald-400">
+                                <span className="hidden items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/12 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-emerald-700 uppercase sm:inline-flex dark:text-emerald-400">
                                     <span className="relative flex h-2 w-2">
-                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                                        <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                                        <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
                                     </span>
                                     {stationCode} Ready
-                                </div>
+                                </span>
 
                                 {isDemo && (
-                                    <div className="inline-flex items-center gap-1 squircle-full bg-amber-500/15 border border-amber-500/30 px-2.5 py-0.5 text-[10px] font-bold text-amber-400 uppercase tracking-wider">
-                                        <Sparkles className="h-3 w-3 text-amber-400" />
+                                    <span className="hidden items-center gap-1 rounded-full border border-brand-red/30 bg-brand-red/10 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-brand-red uppercase md:inline-flex">
+                                        <Sparkles className="h-3 w-3" />
                                         Demo Sandbox
-                                    </div>
+                                    </span>
                                 )}
                             </div>
 
-                            <p className="type-caption text-slate-400 font-medium flex items-center gap-1.5 mt-0.5">
-                                <Building2 className="h-3 w-3" style={{ color: brandColor }} />
-                                <span>{gymName} • {stationName}</span>
+                            <p className="mt-0.5 hidden items-center gap-1.5 text-[11px] font-medium text-muted-foreground sm:flex">
+                                <Building2
+                                    className="h-3 w-3 shrink-0"
+                                    style={{ color: brandColor }}
+                                />
+                                <span className="truncate">
+                                    {gymName} &bull; {stationName}
+                                </span>
                                 {gym?.address && (
                                     <>
-                                        <span className="text-slate-600">•</span>
-                                        <span className="truncate max-w-[200px] text-slate-400">{gym.address}</span>
+                                        <span>&bull;</span>
+                                        <span className="max-w-[200px] truncate">
+                                            {gym.address}
+                                        </span>
                                     </>
                                 )}
                             </p>
                         </div>
                     </div>
-                </div>
 
-                {/* Clock & Controls */}
-                <div className="flex items-center gap-4">
-                    {/* Real-time Clock */}
-                    <div className="hidden sm:flex flex-col items-end px-4 py-1.5 squircle-md bg-white/5 border border-white/10">
-                        <div className="text-xl type-metric tracking-widest text-brand-red" style={{ color: brandColor }}>
-                            {currentTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                    {/* Clock & Station Controls */}
+                    <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+                        <div className="liquid-glass-pill hidden flex-col items-end rounded-full px-4 py-1 lg:flex">
+                            <div
+                                className="font-mono text-sm font-black tracking-widest"
+                                style={{ color: brandColor }}
+                            >
+                                {currentTime.toLocaleTimeString([], {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                    second: '2-digit',
+                                })}
+                            </div>
+                            <div className="text-[10px] font-medium text-muted-foreground">
+                                {currentTime.toLocaleDateString(undefined, {
+                                    weekday: 'short',
+                                    month: 'short',
+                                    day: 'numeric',
+                                })}
+                            </div>
                         </div>
-                        <div className="type-caption text-slate-400 font-medium">
-                            {currentTime.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
-                        </div>
+
+                        <ThemeToggle variant="compact" />
+
+                        <button
+                            type="button"
+                            onClick={() => setSoundEnabled(!soundEnabled)}
+                            className="liquid-glass-pill flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:border-brand-red/40 hover:text-foreground"
+                            title={
+                                soundEnabled
+                                    ? 'Mute Sound Chimes (M)'
+                                    : 'Enable Sound Chimes (M)'
+                            }
+                            aria-label={
+                                soundEnabled
+                                    ? 'Mute Sound Chimes'
+                                    : 'Enable Sound Chimes'
+                            }
+                            aria-pressed={!soundEnabled}
+                        >
+                            {soundEnabled ? (
+                                <Volume2
+                                    className="h-4 w-4"
+                                    style={{ color: brandColor }}
+                                />
+                            ) : (
+                                <VolumeX className="h-4 w-4" />
+                            )}
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={toggleFullscreen}
+                            className="liquid-glass-pill hidden h-9 w-9 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:border-brand-red/40 hover:text-foreground sm:flex"
+                            title="Toggle Fullscreen Kiosk Mode (F)"
+                            aria-label="Toggle Fullscreen Kiosk Mode"
+                            aria-pressed={isFullscreen}
+                        >
+                            {isFullscreen ? (
+                                <Minimize2
+                                    className="h-4 w-4"
+                                    style={{ color: brandColor }}
+                                />
+                            ) : (
+                                <Maximize2 className="h-4 w-4" />
+                            )}
+                        </button>
                     </div>
-
-                    {/* Audio Toggle */}
-                    <button
-                        type="button"
-                        onClick={() => setSoundEnabled(!soundEnabled)}
-                        className="flex h-10 w-10 items-center justify-center rounded-[14px] bg-white/5 border border-white/10 text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
-                        title={soundEnabled ? 'Mute Sound Chimes (M)' : 'Enable Sound Chimes (M)'}
-                        aria-label={soundEnabled ? 'Mute Sound Chimes' : 'Enable Sound Chimes'}
-                        aria-pressed={!soundEnabled}
-                    >
-                        {soundEnabled ? <Volume2 className="h-5 w-5 text-brand-red" style={{ color: brandColor }} /> : <VolumeX className="h-5 w-5 text-slate-500" />}
-                    </button>
-
-                    {/* Fullscreen Toggle */}
-                    <button
-                        type="button"
-                        onClick={toggleFullscreen}
-                        className="flex h-10 w-10 items-center justify-center rounded-[14px] bg-white/5 border border-white/10 text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
-                        title="Toggle Fullscreen Kiosk Mode (F)"
-                        aria-label="Toggle Fullscreen Kiosk Mode"
-                        aria-pressed={isFullscreen}
-                    >
-                        {isFullscreen ? <Minimize2 className="h-5 w-5 text-brand-red" style={{ color: brandColor }} /> : <Maximize2 className="h-5 w-5" />}
-                    </button>
                 </div>
             </header>
 
-            {/* Main Kiosk Body */}
-            <main className="flex-1 max-w-6xl w-full mx-auto p-4 sm:p-6 lg:p-8 flex flex-col justify-between">
-                {/* Mode Selector Tabs */}
-                <div className="flex justify-center mb-6">
-                    <div
-                        role="tablist"
-                        aria-label="Kiosk Check-In Mode"
-                        className="inline-flex p-1.5 rounded-[18px] bg-slate-900 border border-white/10 shadow-inner"
-                    >
-                        <button
-                            ref={qrTabBtnRef}
-                            type="button"
-                            role="tab"
-                            aria-selected={activeTab === 'qr'}
-                            onClick={() => setActiveTab('qr')}
-                            onKeyDown={(e) => {
-                                if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-                                    e.preventDefault();
-                                    setActiveTab('keypad');
-                                    keypadTabBtnRef.current?.focus();
-                                }
-                            }}
-                            className={`flex items-center gap-2.5 px-6 py-2.5 rounded-[14px] font-semibold text-sm transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 ${
-                                activeTab === 'qr'
-                                    ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-bold shadow-md shadow-amber-500/20'
-                                    : 'text-slate-400 hover:text-white'
-                            }`}
+            <PageTransition className="relative z-10 flex flex-1 flex-col">
+                <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col justify-between px-4 pt-24 pb-8 sm:px-6 sm:pt-28 sm:pb-10 lg:px-8">
+                    {/* Liquid Glass Segmented Mode Switcher */}
+                    <div className="mb-6 flex justify-center">
+                        <div
+                            role="tablist"
+                            aria-label="Kiosk Check-In Mode"
+                            className="liquid-glass-pill inline-flex gap-1 rounded-2xl p-1.5"
                         >
-                            <QrCode className="h-4 w-4" />
-                            <span>Scan Member QR</span>
-                        </button>
-                        <button
-                            ref={keypadTabBtnRef}
-                            type="button"
-                            role="tab"
-                            aria-selected={activeTab === 'keypad'}
-                            onClick={() => setActiveTab('keypad')}
-                            onKeyDown={(e) => {
-                                if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-                                    e.preventDefault();
-                                    setActiveTab('qr');
-                                    qrTabBtnRef.current?.focus();
-                                }
-                            }}
-                            className={`flex items-center gap-2.5 px-6 py-2.5 rounded-[14px] font-semibold text-sm transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 ${
-                                activeTab === 'keypad'
-                                    ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-bold shadow-md shadow-amber-500/20'
-                                    : 'text-slate-400 hover:text-white'
-                            }`}
-                        >
-                            <UserCheck className="h-4 w-4" />
-                            <span>Touch Keypad (Member Code)</span>
-                        </button>
-                    </div>
-                </div>
-
-                {/* Primary Interaction Area */}
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-                    {/* Left Pane: Scan / Keypad Viewport */}
-                    <div className="lg:col-span-8 flex flex-col">
-                        {activeTab === 'qr' ? (
-                            /* QR Camera Scanner Viewport */
-                            <GlassCard radius="lg" glow="cyan" className="p-8 flex-1 flex flex-col items-center justify-center text-center relative overflow-hidden bg-slate-900/60 border-white/15">
-                                {/* Ambient scanner background elements */}
-                                <div className="absolute inset-0 bg-radial from-sky-500/10 via-transparent to-transparent pointer-events-none" />
-
-                                <div className="relative mb-6">
-                                    {/* Scanner Target Frame */}
-                                    <div className="w-64 h-64 sm:w-80 sm:h-80 rounded-[28px] border-2 border-sky-400/40 bg-slate-950/80 relative flex items-center justify-center overflow-hidden shadow-2xl shadow-sky-500/10">
-                                        {/* Scanner Corner Crosshairs */}
-                                        <div className="absolute top-4 left-4 w-6 h-6 border-t-4 border-l-4 rounded-tl-lg" style={{ borderColor: brandColor }} />
-                                        <div className="absolute top-4 right-4 w-6 h-6 border-t-4 border-r-4 rounded-tr-lg" style={{ borderColor: brandColor }} />
-                                        <div className="absolute bottom-4 left-4 w-6 h-6 border-b-4 border-l-4 rounded-bl-lg" style={{ borderColor: brandColor }} />
-                                        <div className="absolute bottom-4 right-4 w-6 h-6 border-b-4 border-r-4 rounded-br-lg" style={{ borderColor: brandColor }} />
-
-                                        {/* Sweeping Laser Line Animation */}
-                                        <div className="absolute left-0 right-0 h-1 bg-gradient-to-r from-transparent via-sky-400 to-transparent shadow-[0_0_15px_#38bdf8] animate-[bounce_2.5s_infinite]" />
-
-                                        {/* Placeholder Center Graphic */}
-                                        <div className="flex flex-col items-center gap-3 text-sky-400/80">
-                                            <QrCode className="h-24 w-24 opacity-60 animate-pulse" />
-                                            <span className="text-xs font-mono uppercase tracking-widest text-sky-300">
-                                                Align {gymName} QR Here
-                                            </span>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <h2 className="text-xl sm:text-2xl font-black font-mono tracking-tight text-white mb-2">
-                                    HOLD YOUR DIGITAL PASS TO CAMERA
-                                </h2>
-                                <p className="text-xs sm:text-sm text-slate-400 max-w-md mx-auto mb-6">
-                                    Position the QR code from your member dashboard or digital pass card within the scanner frame.
-                                </p>
-
-                                {/* Demo Instant Scan Triggers - STRICTLY RENDERED IN DEMO MODE ONLY */}
-                                {isDemo && (
-                                    <div className="w-full max-w-lg border-t border-white/10 pt-4">
-                                        <div className="text-[11px] font-bold uppercase tracking-wider text-amber-400 mb-3 flex items-center justify-center gap-1.5">
-                                            <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-                                            Demo Simulation Triggers (Sandbox Only):
-                                        </div>
-                                        <div className="flex flex-wrap items-center justify-center gap-2">
-                                            <button
-                                                type="button"
-                                                onClick={() => performCheckIn('77291')}
-                                                className="px-3 py-1.5 rounded-[12px] bg-white/5 hover:bg-amber-500/20 border border-white/10 hover:border-amber-500/40 text-xs font-semibold text-slate-200 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                                            >
-                                                Sarah C. (VIP Pass)
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => performCheckIn('88192')}
-                                                className="px-3 py-1.5 rounded-[12px] bg-white/5 hover:bg-sky-500/20 border border-white/10 hover:border-sky-500/40 text-xs font-semibold text-slate-200 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
-                                            >
-                                                Alex R. (Monthly)
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => performCheckIn('10245')}
-                                                className="px-3 py-1.5 rounded-[12px] bg-white/5 hover:bg-emerald-500/20 border border-white/10 hover:border-emerald-500/40 text-xs font-semibold text-slate-200 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-                                            >
-                                                Marcus V. (VIP)
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => performCheckIn('99014')}
-                                                className="px-3 py-1.5 rounded-[12px] bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-xs font-semibold text-rose-300 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
-                                            >
-                                                Elena R. (Expired)
-                                            </button>
-                                        </div>
-                                    </div>
-                                )}
-
-                                <p className="text-[11px] font-mono text-slate-500 mt-5">
-                                    PC Keyboard: Type member digits <span className="text-slate-300">0–9</span> directly or press <span className="text-slate-300">K</span> for Keypad • <span className="text-slate-300">M</span> Mute • <span className="text-slate-300">F</span> Fullscreen
-                                </p>
-                            </GlassCard>
-                        ) : (
-                            /* Touch Keypad Viewport */
-                            <GlassCard radius="lg" glow="red" className="p-8 flex-1 flex flex-col items-center justify-center bg-slate-900/60 border-white/15">
-                                <div className="text-center mb-6">
-                                    <h2 className="text-xl sm:text-2xl font-black font-mono tracking-tight text-white">
-                                        ENTER MEMBER CODE
-                                    </h2>
-                                    <p className="text-xs text-slate-400 mt-1">
-                                        Enter your 5-digit member ID code (type on PC keyboard or tap below)
-                                    </p>
-                                </div>
-
-                                {/* Formatted Display Slot */}
-                                <div className="mb-6 flex items-center justify-center gap-2">
-                                    <div className="px-4 py-2.5 rounded-[14px] bg-white/5 border border-white/10 text-slate-400 font-mono font-bold text-lg">
-                                        FF -
-                                    </div>
-                                    <div className="flex gap-2">
-                                        {[0, 1, 2, 3, 4].map((idx) => {
-                                            const char = enteredCode[idx];
-                                            return (
-                                                <div
-                                                    key={idx}
-                                                    className={`w-12 h-14 sm:w-14 sm:h-16 rounded-[14px] flex items-center justify-center text-2xl font-mono font-black border transition-all ${
-                                                        char
-                                                            ? 'bg-amber-500/20 border-brand-red text-amber-300 shadow-lg shadow-amber-500/10'
-                                                            : 'bg-white/5 border-white/10 text-slate-600'
-                                                    }`}
-                                                >
-                                                    {char || '•'}
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
-
-                                {/* Keypad Grid */}
-                                <div className="grid grid-cols-3 gap-3 w-full max-w-xs" role="group" aria-label="Numeric Member Code Keypad">
-                                    {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
-                                        <button
-                                            key={digit}
-                                            ref={(el) => {
-                                                keypadBtnRefs.current[digit] = el;
-                                            }}
-                                            type="button"
-                                            onClick={() => handleKeypadPress(digit)}
-                                            onKeyDown={(e) => handleKeypadGridArrow(e, digit)}
-                                            aria-label={`Digit ${digit}`}
-                                            className={`h-14 sm:h-16 rounded-[16px] border text-xl font-mono font-bold text-white transition-all shadow-sm flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 ${
-                                                activeKeyFlash === digit
-                                                    ? 'scale-95 bg-amber-500/30 border-amber-400 text-amber-200 shadow-lg shadow-amber-500/20'
-                                                    : 'bg-white/5 hover:bg-white/15 active:scale-95 border-white/10'
-                                            }`}
-                                        >
-                                            {digit}
-                                        </button>
-                                    ))}
-
-                                    <button
-                                        ref={(el) => {
-                                            keypadBtnRefs.current['clear'] = el;
-                                        }}
-                                        type="button"
-                                        onClick={handleKeypadClear}
-                                        onKeyDown={(e) => handleKeypadGridArrow(e, 'clear')}
-                                        aria-label="Clear entered code"
-                                        className={`h-14 sm:h-16 rounded-[16px] border text-rose-300 font-semibold text-sm transition-all flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 ${
-                                            activeKeyFlash === 'clear'
-                                                ? 'scale-95 bg-rose-500/35 border-rose-400 text-rose-100'
-                                                : 'bg-rose-500/10 hover:bg-rose-500/20 active:scale-95 border-rose-500/30'
-                                        }`}
-                                        title="Clear all (Esc or Delete)"
-                                    >
-                                        CLEAR
-                                    </button>
-
-                                    <button
-                                        ref={(el) => {
-                                            keypadBtnRefs.current['0'] = el;
-                                        }}
-                                        type="button"
-                                        onClick={() => handleKeypadPress('0')}
-                                        onKeyDown={(e) => handleKeypadGridArrow(e, '0')}
-                                        aria-label="Digit 0"
-                                        className={`h-14 sm:h-16 rounded-[16px] border text-xl font-mono font-bold text-white transition-all shadow-sm flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 ${
-                                            activeKeyFlash === '0'
-                                                ? 'scale-95 bg-amber-500/30 border-amber-400 text-amber-200 shadow-lg shadow-amber-500/20'
-                                                : 'bg-white/5 hover:bg-white/15 active:scale-95 border-white/10'
-                                        }`}
-                                    >
-                                        0
-                                    </button>
-
-                                    <button
-                                        ref={(el) => {
-                                            keypadBtnRefs.current['backspace'] = el;
-                                        }}
-                                        type="button"
-                                        onClick={handleKeypadBackspace}
-                                        onKeyDown={(e) => handleKeypadGridArrow(e, 'backspace')}
-                                        aria-label="Backspace"
-                                        className={`h-14 sm:h-16 rounded-[16px] border text-slate-300 hover:text-white transition-all flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 ${
-                                            activeKeyFlash === 'backspace'
-                                                ? 'scale-95 bg-amber-500/25 border-amber-400 text-white'
-                                                : 'bg-white/5 hover:bg-white/15 active:scale-95 border-white/10'
-                                        }`}
-                                        title="Backspace"
-                                    >
-                                        <Delete className="h-6 w-6" />
-                                    </button>
-                                </div>
-
-                                <div className="mt-6 w-full max-w-xs">
-                                    <SquircleButton
-                                        variant="primary"
-                                        size="lg"
-                                        data-kiosk-submit="true"
-                                        className={`w-full ${activeKeyFlash === 'submit' ? 'scale-[0.98] ring-2 ring-amber-400' : ''}`}
-                                        disabled={enteredCode.length === 0}
-                                        onClick={() => submitKeypadCode()}
-                                        icon={CheckCircle2}
-                                    >
-                                        Check In Now
-                                    </SquircleButton>
-                                </div>
-
-                                <p className="text-[11px] font-mono text-slate-500 mt-4 text-center">
-                                    PC Keyboard: <span className="text-slate-300">0–9</span> Digits • <span className="text-slate-300">Arrow Keys</span> Navigate • <span className="text-slate-300">Enter</span> Submit • <span className="text-slate-300">Esc</span> Clear
-                                </p>
-                            </GlassCard>
-                        )}
-                    </div>
-
-                    {/* Right Pane: Live Turnstile Stats & Recent Check-Ins */}
-                    <div className="lg:col-span-4 flex flex-col gap-6">
-                        {/* Daily Turnstile Stats Card */}
-                        <GlassCard radius="lg" className="p-5 bg-slate-900/60 border-white/10 space-y-4">
-                            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                                <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                                    Daily Turnstile Stats
-                                </span>
-                                <span className="text-xs font-mono font-bold text-emerald-400 flex items-center gap-1">
-                                    <span className="relative flex h-2 w-2">
-                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                                        <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                                    </span>
-                                    Live Sync
-                                </span>
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-3">
-                                <div className="p-3.5 rounded-[14px] bg-white/5 border border-white/10">
-                                    <div className="text-2xl font-black font-mono text-white">
-                                        {stats.todayCheckIns}
-                                    </div>
-                                    <div className="text-[10px] uppercase font-bold text-slate-400 mt-0.5">
-                                        Today Check-Ins
-                                    </div>
-                                </div>
-                                <div className="p-3.5 rounded-[14px] bg-white/5 border border-white/10">
-                                    <div className="text-2xl font-black font-mono text-emerald-400">
-                                        {stats.activeOnFloor}
-                                    </div>
-                                    <div className="text-[10px] uppercase font-bold text-slate-400 mt-0.5">
-                                        Active On Floor
-                                    </div>
-                                </div>
-                            </div>
-                        </GlassCard>
-
-                        {/* Recent Access Feed */}
-                        <GlassCard radius="lg" className="p-5 flex-1 flex flex-col bg-slate-900/60 border-white/10">
-                            <div className="flex items-center justify-between mb-4 border-b border-white/10 pb-3">
-                                <div className="flex items-center gap-2">
-                                    <Clock className="h-4 w-4 text-brand-red" style={{ color: brandColor }} />
-                                    <span className="text-xs font-bold uppercase tracking-wider text-slate-200">
-                                        Recent Access Feed
-                                    </span>
-                                </div>
-                                <span className="text-[10px] text-slate-400 font-mono">
-                                    {recentCheckIns.length} Logged Today
-                                </span>
-                            </div>
-
-                            <div className="space-y-2.5 flex-1 overflow-y-auto max-h-[340px]">
-                                {recentCheckIns.length === 0 ? (
-                                    <div className="flex flex-col items-center justify-center h-48 text-center p-4 rounded-[14px] bg-white/[0.02] border border-dashed border-white/10">
-                                        <UserCheck className="h-8 w-8 text-slate-600 mb-2" />
-                                        <p className="text-xs font-semibold text-slate-400">No Check-Ins Yet Today</p>
-                                        <p className="text-[11px] text-slate-500 mt-1 max-w-[200px]">
-                                            Scan a member QR pass or use the keypad to log the first visit.
-                                        </p>
-                                    </div>
-                                ) : (
-                                    recentCheckIns.map((item, idx) => (
-                                        <div
-                                            key={idx}
-                                            className="flex items-center justify-between p-2.5 rounded-[14px] bg-white/5 border border-white/5 hover:border-white/10 transition-colors"
-                                        >
-                                            <div className="flex items-center gap-2.5 min-w-0">
-                                                <div
-                                                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] text-white font-bold text-xs"
-                                                    style={{ backgroundColor: brandColor }}
-                                                >
-                                                    {item.name.substring(0, 2).toUpperCase()}
-                                                </div>
-                                                <div className="min-w-0">
-                                                    <div className="text-xs font-bold text-white leading-tight truncate">
-                                                        {item.name}
-                                                    </div>
-                                                    <div className="text-[10px] text-slate-400 truncate">
-                                                        {item.plan} • {item.code}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                            <div className="text-right shrink-0">
-                                                <div className="text-xs font-mono font-bold text-emerald-400">
-                                                    {item.time}
-                                                </div>
-                                                <div className="text-[9px] uppercase font-bold text-slate-400">
-                                                    {item.status === 'checked_out' ? 'Checked Out' : 'Verified'}
-                                                </div>
-                                            </div>
-                                        </div>
-                                    ))
-                                )}
-                            </div>
-                        </GlassCard>
-
-                        {/* Front Desk Reception Assistance */}
-                        <div className="p-4 rounded-[18px] bg-amber-500/10 border border-amber-500/20 text-center">
-                            <p className="text-xs text-amber-300 font-medium">
-                                Having trouble scanning or checking in?
-                            </p>
-                            <p className="text-[11px] text-amber-200/70 mt-0.5">
-                                Please approach the front reception desk for instant assistance.
-                            </p>
+                            <button
+                                ref={qrTabBtnRef}
+                                type="button"
+                                role="tab"
+                                aria-selected={activeTab === 'qr'}
+                                onClick={() => setActiveTab('qr')}
+                                onKeyDown={(e) => {
+                                    if (
+                                        e.key === 'ArrowRight' ||
+                                        e.key === 'ArrowLeft'
+                                    ) {
+                                        e.preventDefault();
+                                        setActiveTab('keypad');
+                                        keypadTabBtnRef.current?.focus();
+                                    }
+                                }}
+                                className={`flex cursor-pointer items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-bold transition-all sm:px-6 sm:text-sm ${
+                                    activeTab === 'qr'
+                                        ? 'liquid-red-button shadow-sm'
+                                        : 'text-muted-foreground hover:text-foreground'
+                                }`}
+                            >
+                                <QrCode className="h-4 w-4" />
+                                <span>Gym QR Code</span>
+                            </button>
+                            <button
+                                ref={keypadTabBtnRef}
+                                type="button"
+                                role="tab"
+                                aria-selected={activeTab === 'keypad'}
+                                onClick={() => setActiveTab('keypad')}
+                                onKeyDown={(e) => {
+                                    if (
+                                        e.key === 'ArrowRight' ||
+                                        e.key === 'ArrowLeft'
+                                    ) {
+                                        e.preventDefault();
+                                        setActiveTab('qr');
+                                        qrTabBtnRef.current?.focus();
+                                    }
+                                }}
+                                className={`flex cursor-pointer items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-bold transition-all sm:px-6 sm:text-sm ${
+                                    activeTab === 'keypad'
+                                        ? 'liquid-red-button shadow-sm'
+                                        : 'text-muted-foreground hover:text-foreground'
+                                }`}
+                            >
+                                <UserCheck className="h-4 w-4" />
+                                <span>Touch Keypad (Member Code)</span>
+                            </button>
                         </div>
                     </div>
-                </div>
-            </main>
 
-            {/* Check-In / Check-Out Modal Result Overlay */}
+                    {/* Primary Interaction Area */}
+                    <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-12">
+                        {/* Left Pane: QR Scanner or Touch Keypad */}
+                        <div className="flex flex-col lg:col-span-8">
+                            {activeTab === 'qr' ? (
+                                <div className="liquid-glass-card relative flex flex-1 flex-col items-center justify-center overflow-hidden rounded-[28px] p-6 text-center sm:p-10">
+                                    {/* Subtle studio scanner glow */}
+                                    <div
+                                        aria-hidden="true"
+                                        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(240,24,36,0.08)_0%,transparent_65%)]"
+                                    />
+
+                                    <div className="relative mb-6">
+                                        {/* Gym Kiosk QR Code Display Frame */}
+                                        <div className="liquid-glass-subtle relative flex h-64 w-64 items-center justify-center overflow-hidden rounded-[28px] border-brand-red/30 shadow-xl sm:h-76 sm:w-76">
+                                            <div className="rounded-2xl bg-white p-3.5 shadow-[0_8px_24px_rgba(0,0,0,0.12)] sm:p-4">
+                                                <QRCodeSVG
+                                                    value={kioskQrValue}
+                                                    size={208}
+                                                    level="M"
+                                                    bgColor="#FFFFFF"
+                                                    fgColor="#09090B"
+                                                    className="h-44 w-44 sm:h-52 sm:w-52"
+                                                />
+                                            </div>
+
+                                            {/* Scanner Corner Crosshairs */}
+                                            <div
+                                                className="pointer-events-none absolute top-4 left-4 h-6 w-6 rounded-tl-lg border-t-4 border-l-4"
+                                                style={{
+                                                    borderColor: brandColor,
+                                                }}
+                                            />
+                                            <div
+                                                className="pointer-events-none absolute top-4 right-4 h-6 w-6 rounded-tr-lg border-t-4 border-r-4"
+                                                style={{
+                                                    borderColor: brandColor,
+                                                }}
+                                            />
+                                            <div
+                                                className="pointer-events-none absolute bottom-4 left-4 h-6 w-6 rounded-bl-lg border-b-4 border-l-4"
+                                                style={{
+                                                    borderColor: brandColor,
+                                                }}
+                                            />
+                                            <div
+                                                className="pointer-events-none absolute right-4 bottom-4 h-6 w-6 rounded-br-lg border-r-4 border-b-4"
+                                                style={{
+                                                    borderColor: brandColor,
+                                                }}
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <h2 className="mb-2 font-mono text-xl font-black tracking-tight text-foreground sm:text-2xl">
+                                        SCAN GYM QR TO CHECK IN
+                                    </h2>
+                                    <p className="mx-auto mb-5 max-w-md text-xs text-muted-foreground sm:text-sm">
+                                        Scan this live turnstile QR with your
+                                        smartphone camera or the FitForge mobile
+                                        scanner. Attendance updates on this
+                                        screen automatically.
+                                    </p>
+
+                                    {/* Live Station Sync & Gym QR Token Pills */}
+                                    <div className="mb-5 flex flex-wrap items-center justify-center gap-2.5">
+                                        <span className="liquid-glass-pill inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-foreground">
+                                            <Radio
+                                                className={`h-3.5 w-3.5 ${
+                                                    isDemo || liveSyncConnected
+                                                        ? 'animate-pulse text-emerald-500'
+                                                        : 'text-amber-500'
+                                                }`}
+                                            />
+                                            <span>
+                                                {isDemo
+                                                    ? 'Demo Sandbox Mode'
+                                                    : liveSyncConnected
+                                                      ? 'Live Station Sync • Active'
+                                                      : 'Reconnecting Live Sync...'}
+                                            </span>
+                                        </span>
+
+                                        {gym?.qr_token && (
+                                            <span className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 font-mono text-[11px] font-bold tracking-wide text-muted-foreground">
+                                                <Smartphone className="h-3.5 w-3.5 text-brand-red" />
+                                                <span>{gym.qr_token}</span>
+                                            </span>
+                                        )}
+                                    </div>
+
+                                    {/* Demo Instant Scan Triggers - STRICTLY RENDERED IN DEMO MODE ONLY */}
+                                    {isDemo && (
+                                        <div className="w-full max-w-lg border-t border-black/[0.06] pt-4 dark:border-white/[0.08]">
+                                            <div className="mb-3 flex items-center justify-center gap-1.5 text-[11px] font-bold tracking-wider text-brand-red uppercase">
+                                                <Sparkles className="h-3.5 w-3.5" />
+                                                Demo Simulation Triggers
+                                                (Sandbox Only)
+                                            </div>
+                                            <div className="flex flex-wrap items-center justify-center gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        performCheckIn('77291')
+                                                    }
+                                                    className="liquid-glass-pill cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-semibold text-foreground transition-all hover:border-brand-red/40 hover:text-brand-red"
+                                                >
+                                                    Sarah C. (VIP Pass)
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        performCheckIn('88192')
+                                                    }
+                                                    className="liquid-glass-pill cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-semibold text-foreground transition-all hover:border-sky-500/40 hover:text-sky-600 dark:hover:text-sky-400"
+                                                >
+                                                    Alex R. (Monthly)
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        performCheckIn('10245')
+                                                    }
+                                                    className="liquid-glass-pill cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-semibold text-foreground transition-all hover:border-emerald-500/40 hover:text-emerald-600 dark:hover:text-emerald-400"
+                                                >
+                                                    Marcus V. (VIP)
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        performCheckIn('99014')
+                                                    }
+                                                    className="cursor-pointer rounded-full border border-brand-red/35 bg-brand-red/10 px-3.5 py-1.5 text-xs font-semibold text-brand-red transition-all hover:bg-brand-red/20"
+                                                >
+                                                    Elena R. (Expired)
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    <p className="mt-5 font-mono text-[11px] text-muted-foreground">
+                                        PC Keyboard: Type member digits{' '}
+                                        <span className="font-semibold text-foreground">
+                                            0–9
+                                        </span>{' '}
+                                        directly or press{' '}
+                                        <span className="font-semibold text-foreground">
+                                            K
+                                        </span>{' '}
+                                        for Keypad &bull;{' '}
+                                        <span className="font-semibold text-foreground">
+                                            M
+                                        </span>{' '}
+                                        Mute &bull;{' '}
+                                        <span className="font-semibold text-foreground">
+                                            F
+                                        </span>{' '}
+                                        Fullscreen
+                                    </p>
+                                </div>
+                            ) : (
+                                /* Touch Keypad Viewport */
+                                <div className="liquid-glass-card flex flex-1 flex-col items-center justify-center rounded-[28px] p-6 sm:p-10">
+                                    <div className="mb-6 text-center">
+                                        <h2 className="font-mono text-xl font-black tracking-tight text-foreground sm:text-2xl">
+                                            ENTER MEMBER CODE
+                                        </h2>
+                                        <p className="mt-1 text-xs text-muted-foreground">
+                                            Enter your 5-digit member ID code
+                                            (type on PC keyboard or tap below)
+                                        </p>
+                                    </div>
+
+                                    {/* Formatted Display Slot */}
+                                    <div className="mb-6 flex items-center justify-center gap-2">
+                                        <div className="liquid-glass-pill rounded-[14px] px-4 py-2.5 font-mono text-lg font-bold text-muted-foreground">
+                                            FF -
+                                        </div>
+                                        <div className="flex gap-2">
+                                            {[0, 1, 2, 3, 4].map((idx) => {
+                                                const char = enteredCode[idx];
+                                                return (
+                                                    <div
+                                                        key={idx}
+                                                        className={`flex h-14 w-11 items-center justify-center rounded-[14px] border font-mono text-2xl font-black transition-all sm:h-16 sm:w-14 ${
+                                                            char
+                                                                ? 'border-brand-red bg-brand-red/12 text-brand-red shadow-sm'
+                                                                : 'liquid-glass-input text-muted-foreground/50'
+                                                        }`}
+                                                    >
+                                                        {char || '•'}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+
+                                    {/* Keypad Grid */}
+                                    <div
+                                        className="grid w-full max-w-xs grid-cols-3 gap-3"
+                                        role="group"
+                                        aria-label="Numeric Member Code Keypad"
+                                    >
+                                        {[
+                                            '1',
+                                            '2',
+                                            '3',
+                                            '4',
+                                            '5',
+                                            '6',
+                                            '7',
+                                            '8',
+                                            '9',
+                                        ].map((digit) => (
+                                            <button
+                                                key={digit}
+                                                ref={(el) => {
+                                                    keypadBtnRefs.current[
+                                                        digit
+                                                    ] = el;
+                                                }}
+                                                type="button"
+                                                onClick={() =>
+                                                    handleKeypadPress(digit)
+                                                }
+                                                onKeyDown={(e) =>
+                                                    handleKeypadGridArrow(
+                                                        e,
+                                                        digit,
+                                                    )
+                                                }
+                                                aria-label={`Digit ${digit}`}
+                                                className={`flex h-14 cursor-pointer items-center justify-center rounded-[16px] border font-mono text-xl font-bold transition-all active:scale-95 sm:h-16 ${
+                                                    activeKeyFlash === digit
+                                                        ? 'scale-95 border-brand-red bg-brand-red/18 text-brand-red shadow-sm'
+                                                        : 'liquid-glass-subtle text-foreground hover:border-brand-red/35'
+                                                }`}
+                                            >
+                                                {digit}
+                                            </button>
+                                        ))}
+
+                                        <button
+                                            ref={(el) => {
+                                                keypadBtnRefs.current['clear'] =
+                                                    el;
+                                            }}
+                                            type="button"
+                                            onClick={handleKeypadClear}
+                                            onKeyDown={(e) =>
+                                                handleKeypadGridArrow(
+                                                    e,
+                                                    'clear',
+                                                )
+                                            }
+                                            aria-label="Clear entered code"
+                                            className={`flex h-14 cursor-pointer items-center justify-center rounded-[16px] border text-xs font-bold tracking-wider transition-all active:scale-95 sm:h-16 ${
+                                                activeKeyFlash === 'clear'
+                                                    ? 'scale-95 border-brand-red bg-brand-red/25 text-brand-red'
+                                                    : 'border-brand-red/30 bg-brand-red/10 text-brand-red hover:bg-brand-red/18'
+                                            }`}
+                                            title="Clear all (Esc or Delete)"
+                                        >
+                                            CLEAR
+                                        </button>
+
+                                        <button
+                                            ref={(el) => {
+                                                keypadBtnRefs.current['0'] = el;
+                                            }}
+                                            type="button"
+                                            onClick={() =>
+                                                handleKeypadPress('0')
+                                            }
+                                            onKeyDown={(e) =>
+                                                handleKeypadGridArrow(e, '0')
+                                            }
+                                            aria-label="Digit 0"
+                                            className={`flex h-14 cursor-pointer items-center justify-center rounded-[16px] border font-mono text-xl font-bold transition-all active:scale-95 sm:h-16 ${
+                                                activeKeyFlash === '0'
+                                                    ? 'scale-95 border-brand-red bg-brand-red/18 text-brand-red shadow-sm'
+                                                    : 'liquid-glass-subtle text-foreground hover:border-brand-red/35'
+                                            }`}
+                                        >
+                                            0
+                                        </button>
+
+                                        <button
+                                            ref={(el) => {
+                                                keypadBtnRefs.current[
+                                                    'backspace'
+                                                ] = el;
+                                            }}
+                                            type="button"
+                                            onClick={handleKeypadBackspace}
+                                            onKeyDown={(e) =>
+                                                handleKeypadGridArrow(
+                                                    e,
+                                                    'backspace',
+                                                )
+                                            }
+                                            aria-label="Backspace"
+                                            className={`flex h-14 cursor-pointer items-center justify-center rounded-[16px] border transition-all active:scale-95 sm:h-16 ${
+                                                activeKeyFlash === 'backspace'
+                                                    ? 'scale-95 border-brand-red bg-brand-red/18 text-brand-red'
+                                                    : 'liquid-glass-subtle text-muted-foreground hover:border-brand-red/35 hover:text-foreground'
+                                            }`}
+                                            title="Backspace"
+                                        >
+                                            <Delete className="h-6 w-6" />
+                                        </button>
+                                    </div>
+
+                                    <div className="mt-6 w-full max-w-xs">
+                                        <button
+                                            type="button"
+                                            data-kiosk-submit="true"
+                                            disabled={enteredCode.length === 0}
+                                            onClick={() => submitKeypadCode()}
+                                            className={`liquid-red-button inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-[14px] px-4 text-sm font-bold disabled:pointer-events-none disabled:opacity-45 ${
+                                                activeKeyFlash === 'submit'
+                                                    ? 'scale-[0.98] ring-2 ring-brand-red/40'
+                                                    : ''
+                                            }`}
+                                        >
+                                            <CheckCircle2 className="h-4.5 w-4.5" />
+                                            <span>Check In Now</span>
+                                        </button>
+                                    </div>
+
+                                    <p className="mt-4 text-center font-mono text-[11px] text-muted-foreground">
+                                        PC Keyboard:{' '}
+                                        <span className="font-semibold text-foreground">
+                                            0–9
+                                        </span>{' '}
+                                        Digits &bull;{' '}
+                                        <span className="font-semibold text-foreground">
+                                            Arrow Keys
+                                        </span>{' '}
+                                        Navigate &bull;{' '}
+                                        <span className="font-semibold text-foreground">
+                                            Enter
+                                        </span>{' '}
+                                        Submit &bull;{' '}
+                                        <span className="font-semibold text-foreground">
+                                            Esc
+                                        </span>{' '}
+                                        Clear
+                                    </p>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Right Pane: Live Turnstile Stats & Recent Check-Ins */}
+                        <div className="flex flex-col gap-6 lg:col-span-4">
+                            {/* Daily Turnstile Stats Card */}
+                            <div className="liquid-glass-card space-y-4 rounded-[26px] p-5">
+                                <div className="flex items-center justify-between border-b border-black/[0.06] pb-3 dark:border-white/[0.08]">
+                                    <span className="text-xs font-bold tracking-wider text-muted-foreground uppercase">
+                                        Daily Turnstile Stats
+                                    </span>
+                                    <span className="flex items-center gap-1.5 font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                                        <span className="relative flex h-2 w-2">
+                                            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                                            <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                                        </span>
+                                        Live Sync
+                                    </span>
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-3">
+                                    <div className="liquid-glass-subtle rounded-[16px] p-3.5">
+                                        <div className="font-mono text-2xl font-black text-foreground">
+                                            {stats.todayCheckIns}
+                                        </div>
+                                        <div className="mt-0.5 text-[10px] font-bold text-muted-foreground uppercase">
+                                            Today Check-Ins
+                                        </div>
+                                    </div>
+                                    <div className="liquid-glass-subtle rounded-[16px] p-3.5">
+                                        <div className="font-mono text-2xl font-black text-emerald-600 dark:text-emerald-400">
+                                            {stats.activeOnFloor}
+                                        </div>
+                                        <div className="mt-0.5 text-[10px] font-bold text-muted-foreground uppercase">
+                                            Active On Floor
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Recent Access Feed */}
+                            <div className="liquid-glass-card flex flex-1 flex-col rounded-[26px] p-5">
+                                <div className="mb-4 flex items-center justify-between border-b border-black/[0.06] pb-3 dark:border-white/[0.08]">
+                                    <div className="flex items-center gap-2">
+                                        <Clock
+                                            className="h-4 w-4"
+                                            style={{ color: brandColor }}
+                                        />
+                                        <span className="text-xs font-bold tracking-wider text-foreground uppercase">
+                                            Recent Access Feed
+                                        </span>
+                                    </div>
+                                    <span className="font-mono text-[10px] text-muted-foreground">
+                                        {recentCheckIns.length} Logged Today
+                                    </span>
+                                </div>
+
+                                <div className="max-h-[340px] flex-1 space-y-2.5 overflow-y-auto">
+                                    {recentCheckIns.length === 0 ? (
+                                        <div className="flex h-48 flex-col items-center justify-center rounded-[16px] border border-dashed border-border/80 bg-black/[0.02] p-4 text-center dark:bg-white/[0.02]">
+                                            <UserCheck className="mb-2 h-8 w-8 text-muted-foreground/50" />
+                                            <p className="text-xs font-semibold text-muted-foreground">
+                                                No Check-Ins Yet Today
+                                            </p>
+                                            <p className="mt-1 max-w-[200px] text-[11px] text-muted-foreground/80">
+                                                Scan a member QR pass or use the
+                                                keypad to log the first visit.
+                                            </p>
+                                        </div>
+                                    ) : (
+                                        recentCheckIns.map((item, idx) => (
+                                            <div
+                                                key={idx}
+                                                className="liquid-glass-subtle flex items-center justify-between rounded-[14px] p-2.5 transition-colors hover:border-brand-red/30"
+                                            >
+                                                <div className="flex min-w-0 items-center gap-2.5">
+                                                    <div
+                                                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] text-xs font-bold text-white"
+                                                        style={{
+                                                            backgroundColor:
+                                                                brandColor,
+                                                        }}
+                                                    >
+                                                        {item.name
+                                                            .substring(0, 2)
+                                                            .toUpperCase()}
+                                                    </div>
+                                                    <div className="min-w-0">
+                                                        <div className="truncate text-xs leading-tight font-bold text-foreground">
+                                                            {item.name}
+                                                        </div>
+                                                        <div className="truncate text-[10px] text-muted-foreground">
+                                                            {item.plan} &bull;{' '}
+                                                            {item.code}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div className="shrink-0 text-right">
+                                                    <div className="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                                                        {item.time}
+                                                    </div>
+                                                    <div className="text-[9px] font-bold text-muted-foreground uppercase">
+                                                        {item.status ===
+                                                        'checked_out'
+                                                            ? 'Checked Out'
+                                                            : 'Verified'}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        ))
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Front Desk Reception Assistance */}
+                            <div className="liquid-glass-subtle rounded-[20px] border-brand-red/25 p-4 text-center">
+                                <p className="text-xs font-semibold text-foreground">
+                                    Having trouble scanning or checking in?
+                                </p>
+                                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                                    Please approach the front reception desk for
+                                    instant assistance.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </main>
+            </PageTransition>
+
+            {/* Check-In / Check-Out Liquid Glass Dialog Overlay */}
             {scanResult && (
                 <div
                     role="dialog"
                     aria-modal="true"
                     aria-label="Kiosk Check-In Result"
-                    className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200"
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-md animate-in fade-in duration-200"
                 >
                     <div className="w-full max-w-lg animate-in zoom-in-95 duration-200">
                         {scanResult.action === 'error' ? (
-                            /* Access Restricted / Rejection State (Strict Multi-Tenant Fail-Closed Notice) */
-                            <GlassCard radius="lg" glow="red" className="p-8 text-center bg-slate-900 border-rose-500/40 relative overflow-hidden">
-                                <div className="absolute top-0 left-0 right-0 h-2 bg-gradient-to-r from-rose-500 to-amber-500" />
+                            <div className="liquid-glass-card relative overflow-hidden rounded-[28px] border-brand-red/45 p-8 text-center">
+                                <div className="absolute top-0 right-0 left-0 h-1.5 bg-gradient-to-r from-[#FF2A36] to-[#C9101B]" />
 
-                                <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-[24px] bg-rose-500/20 border border-rose-500/40 text-rose-400 mb-5 shadow-lg shadow-rose-500/20">
+                                <div className="mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-[24px] border border-brand-red/35 bg-brand-red/12 text-brand-red shadow-sm">
                                     <ShieldAlert className="h-10 w-10 animate-pulse" />
                                 </div>
 
-                                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/20 border border-rose-500/30 text-rose-300 text-xs font-bold uppercase tracking-wider mb-2">
-                                    Access Restricted • Turnstile Security
+                                <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-brand-red/30 bg-brand-red/10 px-3 py-1 text-xs font-bold tracking-wider text-brand-red uppercase">
+                                    Access Restricted &bull; Turnstile Security
                                 </div>
 
-                                <h2 className="text-2xl font-black font-mono tracking-tight text-white mb-1">
+                                <h2 className="mb-1 font-mono text-2xl font-black tracking-tight text-foreground">
                                     {scanResult.member.name}
                                 </h2>
-                                <p className="text-xs font-mono text-slate-400 mb-4">
+                                <p className="mb-4 font-mono text-xs text-muted-foreground">
                                     Member Code: {scanResult.member.code}
                                 </p>
 
-                                <div className="p-4 rounded-[16px] bg-rose-500/10 border border-rose-500/20 text-xs text-rose-200 mb-6 text-left leading-relaxed">
-                                    {scanResult.errorMessage || 'Access denied by gym operational policy. Please consult front desk staff.'}
+                                <div className="mb-6 rounded-[16px] border border-brand-red/25 bg-brand-red/10 p-4 text-left text-xs leading-relaxed text-foreground">
+                                    {scanResult.errorMessage ||
+                                        'Access denied by gym operational policy. Please consult front desk staff.'}
                                 </div>
 
-                                <div className="flex items-center justify-between gap-3">
-                                    <div className="text-xs text-slate-400 font-mono">
+                                <div className="flex items-center justify-between gap-3 border-t border-black/[0.06] pt-4 dark:border-white/[0.08]">
+                                    <div className="font-mono text-xs text-muted-foreground">
                                         Resetting in {countdown}s...
                                     </div>
-                                    <SquircleButton
-                                        variant="glass"
-                                        size="md"
+                                    <button
+                                        type="button"
                                         onClick={() => setScanResult(null)}
+                                        className="liquid-glass-pill cursor-pointer rounded-xl px-4 py-2 text-xs font-bold text-foreground hover:border-brand-red/40"
                                     >
                                         Dismiss
-                                    </SquircleButton>
+                                    </button>
                                 </div>
-                            </GlassCard>
+                            </div>
                         ) : scanResult.action === 'checked_out' ? (
-                            /* Checkout Celebration State */
-                            <GlassCard radius="lg" glow="cyan" className="p-8 text-center bg-slate-900 border-sky-500/40 relative overflow-hidden">
-                                <div className="absolute top-0 left-0 right-0 h-2 bg-gradient-to-r from-sky-400 via-indigo-400 to-purple-400" />
+                            <div className="liquid-glass-card relative overflow-hidden rounded-[28px] border-sky-500/40 p-8 text-center">
+                                <div className="absolute top-0 right-0 left-0 h-1.5 bg-gradient-to-r from-sky-400 to-indigo-500" />
 
-                                <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-[24px] bg-sky-500/20 border border-sky-500/40 text-sky-400 mb-5 shadow-lg shadow-sky-500/20">
+                                <div className="mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-[24px] border border-sky-500/35 bg-sky-500/12 text-sky-500 shadow-sm dark:text-sky-400">
                                     <Clock className="h-10 w-10 animate-pulse" />
                                 </div>
 
-                                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-500/20 border border-sky-500/30 text-sky-300 text-xs font-bold uppercase tracking-wider mb-2">
-                                    Workout Completed • Checked Out
+                                <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/12 px-3 py-1 text-xs font-bold tracking-wider text-sky-600 uppercase dark:text-sky-300">
+                                    Workout Completed &bull; Checked Out
                                 </div>
 
-                                <h2 className="text-3xl font-black font-mono tracking-tight text-white mb-1">
+                                <h2 className="mb-1 font-mono text-3xl font-black tracking-tight text-foreground">
                                     Great Job, {scanResult.member.name}!
                                 </h2>
-                                <p className="text-xs font-mono text-slate-400 mb-6">
-                                    Code: {scanResult.member.code} • Logged at {scanResult.timestamp}
+                                <p className="mb-6 font-mono text-xs text-muted-foreground">
+                                    Code: {scanResult.member.code} &bull; Logged
+                                    at {scanResult.timestamp}
                                 </p>
 
-                                {/* Duration & Visits Stats */}
-                                <div className="grid grid-cols-3 gap-3 mb-6">
-                                    <div className="p-3.5 rounded-[16px] bg-white/5 border border-white/10 text-center">
-                                        <div className="text-2xl font-black font-mono text-sky-400">
+                                <div className="mb-6 grid grid-cols-3 gap-3">
+                                    <div className="liquid-glass-subtle rounded-[16px] p-3.5 text-center">
+                                        <div className="font-mono text-2xl font-black text-sky-600 dark:text-sky-400">
                                             {scanResult.durationMinutes}m
                                         </div>
-                                        <div className="text-[10px] uppercase font-bold text-slate-400">
+                                        <div className="text-[10px] font-bold text-muted-foreground uppercase">
                                             Duration
                                         </div>
                                     </div>
-                                    <div className="p-3.5 rounded-[16px] bg-white/5 border border-white/10 text-center">
-                                        <div className="text-2xl font-black font-mono text-emerald-400">
+                                    <div className="liquid-glass-subtle rounded-[16px] p-3.5 text-center">
+                                        <div className="font-mono text-2xl font-black text-emerald-600 dark:text-emerald-400">
                                             #{scanResult.monthlyVisits}
                                         </div>
-                                        <div className="text-[10px] uppercase font-bold text-slate-400">
+                                        <div className="text-[10px] font-bold text-muted-foreground uppercase">
                                             This Month
                                         </div>
                                     </div>
-                                    <div className="p-3.5 rounded-[16px] bg-white/5 border border-white/10 text-center">
-                                        <div className="text-2xl font-black font-mono text-brand-red flex items-center justify-center gap-1" style={{ color: brandColor }}>
-                                            <Flame className="h-5 w-5 text-amber-500" />
+                                    <div className="liquid-glass-subtle rounded-[16px] p-3.5 text-center">
+                                        <div
+                                            className="flex items-center justify-center gap-1 font-mono text-2xl font-black"
+                                            style={{ color: brandColor }}
+                                        >
+                                            <Flame className="h-5 w-5 text-brand-red" />
                                             {scanResult.streak}d
                                         </div>
-                                        <div className="text-[10px] uppercase font-bold text-slate-400">
+                                        <div className="text-[10px] font-bold text-muted-foreground uppercase">
                                             Streak
                                         </div>
                                     </div>
                                 </div>
 
-                                <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/10">
-                                    <div className="text-xs text-slate-400 font-mono">
+                                <div className="flex items-center justify-between gap-3 border-t border-black/[0.06] pt-4 dark:border-white/[0.08]">
+                                    <div className="font-mono text-xs text-muted-foreground">
                                         Resetting in {countdown}s...
                                     </div>
-                                    <SquircleButton
-                                        variant="cyan"
-                                        size="md"
+                                    <button
+                                        type="button"
                                         onClick={() => setScanResult(null)}
-                                        icon={CheckCircle2}
+                                        className="liquid-red-button inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-bold"
                                     >
+                                        <CheckCircle2 className="h-4 w-4" />
                                         Done
-                                    </SquircleButton>
+                                    </button>
                                 </div>
-                            </GlassCard>
+                            </div>
                         ) : scanResult.action === 'already_checked_in' ? (
-                            /* Already Checked In State */
-                            <GlassCard radius="lg" glow="cyan" className="p-8 text-center bg-slate-900 border-sky-500/40 relative overflow-hidden">
-                                <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-[24px] bg-sky-500/20 border border-sky-500/40 text-sky-400 mb-5">
+                            <div className="liquid-glass-card relative overflow-hidden rounded-[28px] border-sky-500/40 p-8 text-center">
+                                <div className="mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-[24px] border border-sky-500/35 bg-sky-500/12 text-sky-500 dark:text-sky-400">
                                     <CheckCircle2 className="h-10 w-10" />
                                 </div>
-                                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-500/20 border border-sky-500/30 text-sky-300 text-xs font-bold uppercase tracking-wider mb-2">
+                                <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/12 px-3 py-1 text-xs font-bold tracking-wider text-sky-600 uppercase dark:text-sky-300">
                                     Already Checked In
                                 </div>
-                                <h2 className="text-2xl font-black font-mono tracking-tight text-white mb-2">
+                                <h2 className="mb-2 font-mono text-2xl font-black tracking-tight text-foreground">
                                     {scanResult.member.name}
                                 </h2>
-                                <p className="text-xs text-slate-400 mb-6">
-                                    {scanResult.message || 'You are currently active on the gym floor.'}
+                                <p className="mb-6 text-xs text-muted-foreground">
+                                    {scanResult.message ||
+                                        'You are currently active on the gym floor.'}
                                 </p>
-                                <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/10">
-                                    <div className="text-xs text-slate-400 font-mono">
+                                <div className="flex items-center justify-between gap-3 border-t border-black/[0.06] pt-4 dark:border-white/[0.08]">
+                                    <div className="font-mono text-xs text-muted-foreground">
                                         Resetting in {countdown}s...
                                     </div>
-                                    <SquircleButton
-                                        variant="glass"
-                                        size="md"
+                                    <button
+                                        type="button"
                                         onClick={() => setScanResult(null)}
+                                        className="liquid-glass-pill cursor-pointer rounded-xl px-4 py-2 text-xs font-bold text-foreground hover:border-brand-red/40"
                                     >
                                         Dismiss
-                                    </SquircleButton>
+                                    </button>
                                 </div>
-                            </GlassCard>
+                            </div>
                         ) : (
-                            /* Success Active Check-In State */
-                            <GlassCard radius="lg" glow="red" className="p-8 text-center bg-slate-900 border-emerald-500/40 relative overflow-hidden">
-                                <div className="absolute top-0 left-0 right-0 h-2 bg-gradient-to-r from-emerald-400 via-amber-400 to-sky-400" />
+                            <div className="liquid-glass-card relative overflow-hidden rounded-[28px] border-emerald-500/40 p-8 text-center">
+                                <div className="absolute top-0 right-0 left-0 h-1.5 bg-gradient-to-r from-emerald-500 via-brand-red to-emerald-400" />
 
-                                <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-[24px] bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 mb-5 shadow-lg shadow-emerald-500/20">
+                                <div className="mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-[24px] border border-emerald-500/35 bg-emerald-500/12 text-emerald-600 shadow-sm dark:text-emerald-400">
                                     <CheckCircle2 className="h-10 w-10 animate-bounce" />
                                 </div>
 
-                                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-bold uppercase tracking-wider mb-2">
-                                    Access Granted • Enjoy Your Workout
+                                <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/12 px-3 py-1 text-xs font-bold tracking-wider text-emerald-700 uppercase dark:text-emerald-300">
+                                    Access Granted &bull; Enjoy Your Workout
                                 </div>
 
-                                <h2 className="text-3xl font-black font-mono tracking-tight text-white mb-1">
+                                <h2 className="mb-1 font-mono text-3xl font-black tracking-tight text-foreground">
                                     {scanResult.member.name}
                                 </h2>
 
-                                <div className="flex items-center justify-center gap-3 text-xs font-mono text-slate-400 mb-4">
+                                <div className="mb-4 flex items-center justify-center gap-3 font-mono text-xs text-muted-foreground">
                                     <span>Code: {scanResult.member.code}</span>
-                                    <span>•</span>
-                                    <span className="font-bold" style={{ color: brandColor }}>
-                                        {scanResult.member.plan || 'Active Pass'}
+                                    <span>&bull;</span>
+                                    <span
+                                        className="font-bold"
+                                        style={{ color: brandColor }}
+                                    >
+                                        {scanResult.member.plan ||
+                                            'Active Pass'}
                                     </span>
                                 </div>
 
-                                {/* Outstanding Dues Alert Banner */}
                                 {scanResult.hasDues && (
-                                    <div className="p-3.5 rounded-[14px] bg-amber-500/15 border border-amber-500/30 text-xs text-amber-200 mb-5 flex items-center gap-2 text-left animate-in slide-in-from-top-2">
-                                        <AlertTriangle className="h-5 w-5 text-amber-400 flex-shrink-0" />
+                                    <div className="mb-5 flex items-center gap-2 rounded-[14px] border border-amber-500/35 bg-amber-500/12 p-3.5 text-left text-xs text-amber-800 dark:text-amber-200">
+                                        <AlertTriangle className="h-5 w-5 shrink-0 text-amber-500" />
                                         <div>
-                                            <span className="font-bold text-amber-300">Pending Dues of {currencySymbol}{scanResult.duesAmount?.toFixed(2)}:</span> Please settle your balance at reception.
+                                            <span className="font-bold">
+                                                Pending Dues of {currencySymbol}
+                                                {scanResult.duesAmount?.toFixed(
+                                                    2,
+                                                )}
+                                                :
+                                            </span>{' '}
+                                            Please settle your balance at
+                                            reception.
                                         </div>
                                     </div>
                                 )}
 
-                                {/* Access Metric Badges */}
-                                <div className="grid grid-cols-2 gap-3 mb-6">
-                                    <div className="p-3.5 rounded-[16px] bg-white/5 border border-white/10 text-center">
-                                        <div className="text-2xl font-black font-mono text-emerald-400">
+                                <div className="mb-6 grid grid-cols-2 gap-3">
+                                    <div className="liquid-glass-subtle rounded-[16px] p-3.5 text-center">
+                                        <div className="font-mono text-2xl font-black text-emerald-600 dark:text-emerald-400">
                                             #{scanResult.monthlyVisits || 1}
                                         </div>
-                                        <div className="text-[10px] uppercase font-bold text-slate-400">
+                                        <div className="text-[10px] font-bold text-muted-foreground uppercase">
                                             Visits This Month
                                         </div>
                                     </div>
-                                    <div className="p-3.5 rounded-[16px] bg-white/5 border border-white/10 text-center">
-                                        <div className="text-2xl font-black font-mono text-brand-red flex items-center justify-center gap-1" style={{ color: brandColor }}>
-                                            <Flame className="h-5 w-5 text-amber-500" />
+                                    <div className="liquid-glass-subtle rounded-[16px] p-3.5 text-center">
+                                        <div
+                                            className="flex items-center justify-center gap-1 font-mono text-2xl font-black"
+                                            style={{ color: brandColor }}
+                                        >
+                                            <Flame className="h-5 w-5 text-brand-red" />
                                             {scanResult.streak || 1}d
                                         </div>
-                                        <div className="text-[10px] uppercase font-bold text-slate-400">
+                                        <div className="text-[10px] font-bold text-muted-foreground uppercase">
                                             Day Streak Active
                                         </div>
                                     </div>
                                 </div>
 
-                                <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/10">
-                                    <div className="text-xs text-slate-400 font-mono">
+                                <div className="flex items-center justify-between gap-3 border-t border-black/[0.06] pt-4 dark:border-white/[0.08]">
+                                    <div className="font-mono text-xs text-muted-foreground">
                                         Next member in {countdown}s...
                                     </div>
-                                    <SquircleButton
-                                        variant="primary"
-                                        size="md"
+                                    <button
+                                        type="button"
                                         onClick={() => setScanResult(null)}
-                                        icon={CheckCircle2}
+                                        className="liquid-red-button inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-bold"
                                     >
+                                        <CheckCircle2 className="h-4 w-4" />
                                         Done
-                                    </SquircleButton>
+                                    </button>
                                 </div>
-                            </GlassCard>
+                            </div>
                         )}
                     </div>
                 </div>
             )}
-        </PageTransition>
+        </div>
     );
 }

@@ -9,10 +9,9 @@ use App\Http\Requests\StorePackageRequest;
 use App\Models\Attendance;
 use App\Models\AuditLog;
 use App\Models\Booking;
-use App\Models\Category;
-use App\Models\EmployeeProfile;
 use App\Models\Exercise;
 use App\Models\Gym;
+use App\Models\KioskEvent;
 use App\Models\LostAndFound;
 use App\Models\Measurement;
 use App\Models\MemberProfile;
@@ -25,39 +24,52 @@ use App\Models\Task;
 use App\Models\TrainerMemberAssignment;
 use App\Models\User;
 use App\Models\Workout;
-use App\Models\WorkoutExercise;
-use App\Modules\Attendance\Contracts\AttendanceServiceInterface;
 use App\Modules\Biometrics\Contracts\BiometricsServiceInterface;
-use App\Modules\Coaching\Contracts\CoachingServiceInterface;
-use App\Modules\Fitness\Contracts\FitnessServiceInterface;
 use App\Modules\Biometrics\Services\FitnessMetricsService;
 use App\Modules\Finance\Exceptions\FinancialException;
 use App\Modules\Finance\Services\FinancialService;
 use App\Modules\Finance\Services\ReceiptService;
+use App\Modules\Fitness\Contracts\FitnessServiceInterface;
 use App\Modules\Fitness\Services\WorkoutRoutineService;
 use App\Modules\Membership\Exceptions\MembershipLifecycleException;
 use App\Modules\Membership\Services\MembershipLifecycleService;
+use App\Services\MemberOnboardingService;
 use App\Services\StreakService;
+use App\Services\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
+/**
+ * Primary Tenant Operations & Workspace Data Orchestrator.
+ *
+ * Responsibilities are grouped into bounded operational sections:
+ * - Active gym resolution & unified workspace payload assembly
+ * - Reception kiosk & QR check-in / check-out
+ * - Official itemized receipts & PDF downloads (Option A financial shield)
+ * - Membership lifecycle (Rules A, B, C) & package management
+ * - POS payments, CSV accounting exports & two-step refund approvals
+ * - Lost & found, biometric measurements, workouts & training splits
+ */
 class DashboardController extends Controller
 {
+    // =========================================================================
+    // 1. Tenant Resolution & Workspace Payload Orchestration
+    // =========================================================================
+
     /**
      * Resolve the active gym for the current request and bind it to TenantContext.
      */
     public function resolveActiveGym(?Request $request = null): Gym
     {
         $currentUser = auth()->user();
-        $tenantContext = app(\App\Services\TenantContext::class);
+        $tenantContext = app(TenantContext::class);
 
         // 1. SuperAdmin: Check for active, audited support session (ambient ?switch_gym is abolished)
         if ($currentUser && $currentUser->isSuperAdmin()) {
@@ -73,6 +85,7 @@ class DashboardController extends Controller
                 $supportGym = Gym::find($gymId);
                 if ($supportGym) {
                     $tenantContext->setTenant($supportGym);
+
                     return $supportGym;
                 }
             }
@@ -80,7 +93,7 @@ class DashboardController extends Controller
             // On the dashboard view, allow Super Admin to inspect the platform dashboard without an active support session
             if ($request && ($request->routeIs('dashboard') || $request->path() === 'dashboard')) {
                 $firstGym = Gym::first();
-                if (!$firstGym && (app()->environment('testing') || Gym::count() === 0)) {
+                if (! $firstGym && (app()->environment('testing') || Gym::count() === 0)) {
                     $firstGym = $this->createDefaultTestingGym();
                 }
                 if ($firstGym) {
@@ -102,6 +115,7 @@ class DashboardController extends Controller
                 $userGym = Gym::find($currentUser->gym_id);
                 if ($userGym) {
                     $tenantContext->setTenant($userGym);
+
                     return $userGym;
                 }
             }
@@ -110,6 +124,7 @@ class DashboardController extends Controller
                 $userGym = Gym::find($profileGymId);
                 if ($userGym) {
                     $tenantContext->setTenant($userGym);
+
                     return $userGym;
                 }
             }
@@ -120,6 +135,7 @@ class DashboardController extends Controller
             $ownedGym = $currentUser->ownedGyms()->first();
             if ($ownedGym) {
                 $tenantContext->setTenant($ownedGym);
+
                 return $ownedGym;
             }
         }
@@ -129,6 +145,7 @@ class DashboardController extends Controller
             $pivotGym = $currentUser->gyms()->first();
             if ($pivotGym) {
                 $tenantContext->setTenant($pivotGym);
+
                 return $pivotGym;
             }
         }
@@ -136,20 +153,22 @@ class DashboardController extends Controller
         // 6. On dashboard view or testing without seeded gym, provide fallback for view rendering
         if ($request && ($request->routeIs('dashboard') || $request->path() === 'dashboard')) {
             $defaultGym = Gym::first();
-            if (!$defaultGym && (app()->environment('testing') || Gym::count() === 0)) {
+            if (! $defaultGym && (app()->environment('testing') || Gym::count() === 0)) {
                 $defaultGym = $this->createDefaultTestingGym();
             }
             if ($defaultGym) {
                 $tenantContext->setTenant($defaultGym);
+
                 return $defaultGym;
             }
         }
 
         // 7. Single facility environment fallback (strictly restricted to testing environment)
-        if (app()->environment('testing') && $currentUser && !$currentUser->isSuperAdmin() && Gym::count() === 1) {
+        if (app()->environment('testing') && $currentUser && ! $currentUser->isSuperAdmin() && Gym::count() === 1) {
             $singleGym = Gym::first();
             if ($singleGym) {
                 $tenantContext->setTenant($singleGym);
+
                 return $singleGym;
             }
         }
@@ -180,6 +199,7 @@ class DashboardController extends Controller
     public function index(Request $request): Response
     {
         $gym = $this->resolveActiveGym($request);
+
         return Inertia::render('dashboard', $this->buildWorkspaceData($gym, $request));
     }
 
@@ -196,7 +216,7 @@ class DashboardController extends Controller
         $totalMembers = User::where('role', 'member')
             ->where(function ($q) use ($gym) {
                 $q->where('gym_id', $gym->id)
-                  ->orWhereHas('gyms', fn ($g) => $g->where('gyms.id', $gym->id));
+                    ->orWhereHas('gyms', fn ($g) => $g->where('gyms.id', $gym->id));
             })->count();
 
         $activeFloor = Attendance::where('gym_id', $gym->id)
@@ -206,25 +226,25 @@ class DashboardController extends Controller
         $this->ensureGymHasStarterPackages($gym);
         $totalPackages = Package::where('gym_id', $gym->id)->count();
 
-        $revenueMTD = $canViewGrossFinancials 
+        $revenueMTD = $canViewGrossFinancials
             ? (float) Payment::where('gym_id', $gym->id)
                 ->whereMonth('payment_date', Carbon::now()->month)
                 ->whereYear('payment_date', Carbon::now()->year)
-                ->sum('amount') 
+                ->sum('amount')
             : 0.0;
 
-        $outstandingDues = $canViewGrossFinancials 
-            ? (float) Booking::where('gym_id', $gym->id)->sum('balance_due') 
+        $outstandingDues = $canViewGrossFinancials
+            ? (float) Booking::where('gym_id', $gym->id)->sum('balance_due')
             : 0.0;
 
         $authorizedRefunds = $canViewGrossFinancials
             ? (float) RefundRequest::where('gym_id', $gym->id)->whereIn('status', ['approved', 'processed'])->sum('requested_amount')
             : 0.0;
 
-        $pendingRefunds = $canViewGrossFinancials 
-            ? RefundRequest::where('gym_id', $gym->id)->where('status', 'pending')->count() 
-            : (($currentUser?->isManager() ?? false) 
-                ? RefundRequest::where('gym_id', $gym->id)->where('assigned_to_user_id', $currentUser->id)->where('status', 'pending')->count() 
+        $pendingRefunds = $canViewGrossFinancials
+            ? RefundRequest::where('gym_id', $gym->id)->where('status', 'pending')->count()
+            : (($currentUser?->isManager() ?? false)
+                ? RefundRequest::where('gym_id', $gym->id)->where('assigned_to_user_id', $currentUser->id)->where('status', 'pending')->count()
                 : 0);
 
         // Membership Lifecycle Status Counts strictly for $gym->id
@@ -238,20 +258,20 @@ class DashboardController extends Controller
         $trainers = User::where('role', 'trainer')
             ->where(function ($q) use ($gym) {
                 $q->where('gym_id', $gym->id)
-                  ->orWhereHas('gyms', fn ($g) => $g->where('gyms.id', $gym->id));
+                    ->orWhereHas('gyms', fn ($g) => $g->where('gyms.id', $gym->id));
             })
             ->get(['id', 'name', 'email', 'phone']);
 
         // 2. Members with Profile, Bookings, and Freeze Records strictly for $gym->id
         $isTrainer = ($currentUser?->isTrainer() ?? false)
-            && !($currentUser?->isOwner() ?? false)
-            && !($currentUser?->isManager() ?? false)
-            && !($currentUser?->isSuperAdmin() ?? false);
+            && ! ($currentUser?->isOwner() ?? false)
+            && ! ($currentUser?->isManager() ?? false)
+            && ! ($currentUser?->isSuperAdmin() ?? false);
 
         $isMember = ($currentUser?->isMember() ?? false)
-            && !($currentUser?->isOwner() ?? false)
-            && !($currentUser?->isManager() ?? false)
-            && !($currentUser?->isSuperAdmin() ?? false);
+            && ! ($currentUser?->isOwner() ?? false)
+            && ! ($currentUser?->isManager() ?? false)
+            && ! ($currentUser?->isSuperAdmin() ?? false);
 
         $assignedMemberIds = collect();
         if ($isTrainer) {
@@ -263,7 +283,7 @@ class DashboardController extends Controller
         $membersQuery = User::where('role', 'member')
             ->where(function ($q) use ($gym) {
                 $q->where('gym_id', $gym->id)
-                  ->orWhereHas('gyms', fn ($g) => $g->where('gyms.id', $gym->id));
+                    ->orWhereHas('gyms', fn ($g) => $g->where('gyms.id', $gym->id));
             });
 
         if ($isTrainer) {
@@ -276,13 +296,13 @@ class DashboardController extends Controller
 
         $members = $membersQuery
             ->with([
-                'memberProfile', 
+                'memberProfile',
                 'bookings' => fn ($b) => $b->where('gym_id', $gym->id)->with(['package', 'freezes']),
                 'memberAssignment' => fn ($a) => $a->where('gym_id', $gym->id)->with('trainer'),
             ])
             ->latest()
             ->get()
-            ->map(function ($u) use ($gym, $currencySymbol, $canViewGrossFinancials) {
+            ->map(function ($u) use ($gym, $canViewGrossFinancials) {
                 $profile = $u->memberProfile;
 
                 // Lookup membership status in gym_user
@@ -304,7 +324,7 @@ class DashboardController extends Controller
 
                 $memberData = [
                     'id' => $u->id,
-                    'code' => $profile?->member_code ?? 'FF-' . str_pad((string) $u->id, 5, '0', STR_PAD_LEFT),
+                    'code' => $profile?->member_code ?? 'FF-'.str_pad((string) $u->id, 5, '0', STR_PAD_LEFT),
                     'name' => $u->name,
                     'email' => $u->email,
                     'phone' => $u->phone ?? '+91 9800000000',
@@ -318,7 +338,7 @@ class DashboardController extends Controller
                         'phone' => $u->memberAssignment->trainer->phone,
                     ] : null,
                     'fitnessGoals' => $profile?->fitness_goals ?? '',
-                    'dateOfBirth' => $profile?->date_of_birth ?? '',
+                    'dateOfBirth' => $profile?->date_of_birth ? Carbon::parse($profile->date_of_birth)->format('Y-m-d') : ($u->birthdate ? Carbon::parse($u->birthdate)->format('Y-m-d') : ''),
                     'startDate' => $activeBooking?->start_date ? Carbon::parse($activeBooking->start_date)->format('Y-m-d') : Carbon::now()->format('Y-m-d'),
                     'expiryDate' => $activeBooking?->expire_date ? Carbon::parse($activeBooking->expire_date)->format('Y-m-d') : Carbon::now()->addMonths(3)->format('Y-m-d'),
                     'bookingId' => $activeBooking?->id,
@@ -368,14 +388,14 @@ class DashboardController extends Controller
             ->map(function ($a) {
                 $inTime = Carbon::parse($a->check_in_time);
                 $outTime = $a->check_out_time ? Carbon::parse($a->check_out_time) : null;
-                $duration = $outTime 
-                    ? max(1, (int) round($outTime->diffInMinutes($inTime))) 
+                $duration = $outTime
+                    ? max(1, (int) round($outTime->diffInMinutes($inTime)))
                     : max(1, (int) round(Carbon::now()->diffInMinutes($inTime)));
 
                 return [
                     'id' => $a->id,
                     'userId' => $a->user_id,
-                    'memberCode' => $a->user?->memberProfile?->member_code ?? 'FF-' . $a->user_id,
+                    'memberCode' => $a->user?->memberProfile?->member_code ?? 'FF-'.$a->user_id,
                     'name' => $a->user?->name ?? 'Guest Member',
                     'time' => $inTime->format('H:i'),
                     'checkInTime' => $inTime->format('H:i'),
@@ -400,9 +420,9 @@ class DashboardController extends Controller
                         'bookingId' => $p->booking_id,
                         'receiptNo' => $p->receipt_no,
                         'memberName' => $p->user?->name ?? 'Member',
-                        'memberCode' => $p->user?->memberProfile?->member_code ?? 'FF-' . $p->user_id,
+                        'memberCode' => $p->user?->memberProfile?->member_code ?? 'FF-'.$p->user_id,
                         'plan' => $p->booking?->package?->package_name ?? 'Annual VIP',
-                        'amount' => $currencySymbol . number_format($p->amount, 2),
+                        'amount' => $currencySymbol.number_format($p->amount, 2),
                         'rawAmount' => (float) $p->amount,
                         'method' => $p->payment_method,
                         'date' => Carbon::parse($p->payment_date)->format('Y-m-d'),
@@ -422,9 +442,9 @@ class DashboardController extends Controller
                         'bookingId' => $p->booking_id,
                         'receiptNo' => $p->receipt_no,
                         'memberName' => $p->user?->name ?? 'Member',
-                        'memberCode' => $p->user?->memberProfile?->member_code ?? 'FF-' . $p->user_id,
+                        'memberCode' => $p->user?->memberProfile?->member_code ?? 'FF-'.$p->user_id,
                         'plan' => $p->booking?->package?->package_name ?? 'Annual VIP',
-                        'amount' => $currencySymbol . number_format($p->amount, 2),
+                        'amount' => $currencySymbol.number_format($p->amount, 2),
                         'rawAmount' => (float) $p->amount,
                         'method' => $p->payment_method,
                         'date' => Carbon::parse($p->payment_date)->format('Y-m-d'),
@@ -456,9 +476,9 @@ class DashboardController extends Controller
                 'id' => $r->id,
                 'bookingId' => $r->booking_id,
                 'memberName' => $r->user?->name ?? 'Member',
-                'memberCode' => $r->user?->memberProfile?->member_code ?? 'FF-' . $r->user_id,
+                'memberCode' => $r->user?->memberProfile?->member_code ?? 'FF-'.$r->user_id,
                 'plan' => $r->booking?->package?->package_name ?? 'Membership Pass',
-                'requestedAmount' => $currencySymbol . number_format($r->requested_amount, 2),
+                'requestedAmount' => $currencySymbol.number_format($r->requested_amount, 2),
                 'rawAmount' => (float) $r->requested_amount,
                 'requestedBy' => $r->requestedBy?->name ?? 'Front Desk Staff',
                 'assignedTo' => $r->assignedTo?->name ?? 'Unassigned',
@@ -472,11 +492,11 @@ class DashboardController extends Controller
 
         // Owner Financial Reconciliation Audit
         $financialService = app(FinancialService::class);
-        $reconciliation = ($canViewGrossFinancials && $gym) 
-            ? $financialService->reconcileGym($gym) 
+        $reconciliation = ($canViewGrossFinancials && $gym)
+            ? $financialService->reconcileGym($gym)
             : null;
 
-        $managers = $canViewGrossFinancials 
+        $managers = $canViewGrossFinancials
             ? User::where(function ($q) use ($gym) {
                 $q->where(function ($sub) use ($gym) {
                     $sub->where('gym_id', $gym->id)
@@ -486,7 +506,7 @@ class DashboardController extends Controller
                         ->whereIn('gym_user.role', ['manager', 'gym_manager', 'staff'])
                         ->where('gym_user.status', 'approved');
                 });
-            })->get(['id', 'name', 'email'])->toArray() 
+            })->get(['id', 'name', 'email'])->toArray()
             : [];
 
         // 6. Packages strictly for this gym
@@ -497,12 +517,12 @@ class DashboardController extends Controller
         if ($isTrainer) {
             $workoutsQuery->where(function ($q) use ($assignedMemberIds) {
                 $q->where('is_preset', true)
-                  ->orWhereIn('user_id', $assignedMemberIds);
+                    ->orWhereIn('user_id', $assignedMemberIds);
             });
         } elseif ($isMember) {
             $workoutsQuery->where(function ($q) use ($currentUser) {
                 $q->where('is_preset', true)
-                  ->orWhere('user_id', $currentUser->id);
+                    ->orWhere('user_id', $currentUser->id);
             });
         }
         $workouts = $workoutsQuery->get();
@@ -563,7 +583,7 @@ class DashboardController extends Controller
                     'city' => explode(',', $g->address ?? '')[1] ?? ($g->address ? trim($g->address) : 'Main Club'),
                     'plan' => 'Enterprise Pro',
                     'members' => $g->members_count,
-                    'mrr' => ($g->currency_symbol ?? '₹') . '14,999',
+                    'mrr' => ($g->currency_symbol ?? '₹').'14,999',
                     'status' => $g->status,
                 ])
             : collect([]);
@@ -575,9 +595,12 @@ class DashboardController extends Controller
         $memberStreak = null;
         $memberNutrition = null;
         $memberTasks = [];
+        $memberHabits = [];
+        $memberHabitReport = null;
         $todayVolume = 0.0;
         $profile = null;
         $memberAttendanceSummary = null;
+        $weekCheckInDates = [];
 
         $routineService = app(WorkoutRoutineService::class);
         $metricsService = app(FitnessMetricsService::class);
@@ -602,16 +625,19 @@ class DashboardController extends Controller
                 ->first();
 
             $profile = $targetUser->memberProfile ?? MemberProfile::withoutTenant()->where('user_id', $targetUser->id)->first();
-            if (!$profile && $targetUser->isMember()) {
-                $profile = MemberProfile::create([
-                    'gym_id' => $gym->id,
-                    'user_id' => $targetUser->id,
-                    'member_code' => MemberProfile::generateUniqueMemberCode($gym->id),
-                    'qr_checkin_token' => 'QR-TOKEN-' . $targetUser->id,
-                    'first_name' => explode(' ', $targetUser->name)[0] ?? '',
-                    'last_name' => explode(' ', $targetUser->name, 2)[1] ?? '',
-                    'active_split_slug' => 'fitforge_facility_power',
-                ]);
+            if (! $profile && $targetUser->isMember()) {
+                $hydrated = app(MemberOnboardingService::class)->hydrateProfileAndMeasurement(
+                    user: $targetUser,
+                    gym: $gym,
+                    explicitInput: [],
+                    recordedByUserId: $targetUser->id,
+                    memberCode: MemberProfile::generateUniqueMemberCode($gym->id),
+                    qrToken: 'QR-TOKEN-'.$targetUser->id,
+                );
+                $profile = $hydrated['profile'];
+                if (empty($profile->active_split_slug)) {
+                    $profile->update(['active_split_slug' => 'fitforge_facility_power']);
+                }
             }
 
             if ($memberBooking) {
@@ -630,8 +656,8 @@ class DashboardController extends Controller
                     'balanceDue' => (float) $memberBooking->balance_due,
                     'totalAmount' => (float) $memberBooking->total_amount,
                     'paymentStatus' => $memberBooking->payment_status,
-                    'memberCode' => $profile?->member_code ?? 'FF-' . str_pad((string) $targetUser->id, 5, '0', STR_PAD_LEFT),
-                    'qrToken' => $profile?->qr_checkin_token ?? 'QR-TOKEN-' . $targetUser->id,
+                    'memberCode' => $profile?->member_code ?? 'FF-'.str_pad((string) $targetUser->id, 5, '0', STR_PAD_LEFT),
+                    'qrToken' => $profile?->qr_checkin_token ?? 'QR-TOKEN-'.$targetUser->id,
                 ];
             }
 
@@ -650,14 +676,29 @@ class DashboardController extends Controller
             // Real Biometrics & Mifflin-St Jeor Nutritional Targets
             $latestMeasurement = Measurement::where('user_id', $targetUser->id)
                 ->latest('recorded_date')
+                ->latest('id')
                 ->first();
 
-            $weightKg = (float) ($latestMeasurement?->weight_kg ?? 78.5);
-            $heightCm = (float) ($latestMeasurement?->height_cm ?? 178.0);
+            $weightKg = (float) ($latestMeasurement?->weight_kg
+                ?? $metricsService->parseNumericMeasurement($profile?->weight, 'kg')
+                ?? 78.5);
+            $heightCm = (float) ($latestMeasurement?->height_cm
+                ?? $metricsService->parseNumericMeasurement($profile?->height, 'cm')
+                ?? 178.0);
             $bodyFat = (float) ($latestMeasurement?->body_fat_percentage ?? 15.0);
-            $bmr = $metricsService->calculateBmr($weightKg, $heightCm, 26, 'male');
-            $tdee = $metricsService->calculateTdee($bmr, 'moderate');
-            $macros = $metricsService->calculateMacros($tdee, $weightKg, 'muscle_gain');
+
+            $age = $metricsService->resolveAgeFromBirthdate(
+                $profile?->date_of_birth?->format('Y-m-d') ?? ($targetUser->birthdate ? (string) $targetUser->birthdate : null),
+                26
+            );
+            $gender = $profile?->gender ?? ($targetUser->gender ? strtolower((string) $targetUser->gender) : 'male');
+            $activityLevel = $profile?->activity_level ?? 'moderate';
+            $goal = $profile?->fitness_goals ?? 'muscle_gain';
+
+            $bmr = $metricsService->calculateBmr($weightKg, $heightCm, $age, $gender);
+            $tdee = $metricsService->calculateTdee($bmr, $activityLevel);
+            $targetCalories = $metricsService->calculateGoalCalories($tdee, $goal);
+            $macros = $metricsService->calculateMacros($targetCalories, $weightKg, $goal);
             $bmiInfo = $metricsService->calculateBmi($weightKg, $heightCm);
 
             $memberNutrition = [
@@ -671,33 +712,13 @@ class DashboardController extends Controller
                 'bmiCategory' => $bmiInfo['category'],
             ];
 
-            // Daily Tasks & Wellness Habits
+            // Daily Tasks & Custom Persistent Member Habits
             $today = Carbon::today();
-            $defaultTaskTitles = [
-                'Hit 3.0 Liters Hydration Goal',
-                'Complete Today\'s Scheduled Training Split',
-                'Post-Workout Protein & Nutrient Timing',
-                '10-Minute Mobility & Hip Flexor Stretch',
-                '8 Hours Restorative Sleep Target',
-            ];
-
             $gymId = $gym->id;
-            foreach ($defaultTaskTitles as $title) {
-                Task::firstOrCreate([
-                    'gym_id' => $gymId,
-                    'user_id' => $targetUser->id,
-                    'title' => $title,
-                    'task_date' => $today,
-                ], [
-                    'is_completed' => false,
-                ]);
-            }
-
-            $memberTasks = Task::where('user_id', $targetUser->id)
-                ->where('gym_id', $gymId)
-                ->whereDate('task_date', $today)
-                ->get(['id', 'title', 'is_completed'])
-                ->toArray();
+            $habitController = app(MemberHabitController::class);
+            $memberTasks = $habitController->syncTodayTasksForUser($targetUser, $gym);
+            $memberHabitReport = $habitController->buildHabitReport($targetUser, $gym);
+            $memberHabits = $memberHabitReport['habits'];
 
             // Total volume lifted today
             $todayVolume = (float) ProgressLog::where('user_id', $targetUser->id)
@@ -706,12 +727,23 @@ class DashboardController extends Controller
                 ->where('type', 'volume')
                 ->sum('value');
 
-            // Athlete Monthly Attendance & Last Check-In Summary
+            // Athlete Monthly Attendance, Weekly Check-In Dates & Last Check-In Summary
             $visitsThisMonth = Attendance::where('gym_id', $gym->id)
                 ->where('user_id', $targetUser->id)
                 ->whereMonth('check_in_time', Carbon::now()->month)
                 ->whereYear('check_in_time', Carbon::now()->year)
                 ->count();
+
+            $weekStart = Carbon::now()->startOfWeek();
+            $weekEnd = Carbon::now()->endOfWeek();
+            $weekCheckInDates = Attendance::where('gym_id', $gym->id)
+                ->where('user_id', $targetUser->id)
+                ->whereBetween('check_in_time', [$weekStart, $weekEnd])
+                ->pluck('check_in_time')
+                ->map(fn ($dt) => Carbon::parse($dt)->toDateString())
+                ->unique()
+                ->values()
+                ->all();
 
             $lastAttendance = Attendance::where('gym_id', $gym->id)
                 ->where('user_id', $targetUser->id)
@@ -736,9 +768,9 @@ class DashboardController extends Controller
                     'totalMembers' => $totalMembers,
                     'activeFloor' => $activeFloor,
                     'totalPackages' => $totalPackages,
-                    'revenueMTD' => $currencySymbol . number_format($revenueMTD, 2),
-                    'outstandingDues' => $currencySymbol . number_format($outstandingDues, 2),
-                    'authorizedRefunds' => $currencySymbol . number_format($authorizedRefunds, 2),
+                    'revenueMTD' => $currencySymbol.number_format($revenueMTD, 2),
+                    'outstandingDues' => $currencySymbol.number_format($outstandingDues, 2),
+                    'authorizedRefunds' => $currencySymbol.number_format($authorizedRefunds, 2),
                     'pendingRefunds' => $pendingRefunds,
                     'activeMemberships' => $activeMemberships,
                     'scheduledMemberships' => $scheduledMemberships,
@@ -778,7 +810,7 @@ class DashboardController extends Controller
                     'city' => $profile->city,
                     'state' => $profile->state,
                     'address' => $profile->address,
-                    'date_of_birth' => $profile->date_of_birth ? Carbon::parse($profile->date_of_birth)->format('Y-m-d') : null,
+                    'date_of_birth' => $profile->date_of_birth ? Carbon::parse($profile->date_of_birth)->format('Y-m-d') : ($targetUser->birthdate ? Carbon::parse($targetUser->birthdate)->format('Y-m-d') : null),
                     'gender' => $profile->gender,
                     'qr_checkin_token' => $profile->qr_checkin_token,
                 ] : null,
@@ -787,22 +819,29 @@ class DashboardController extends Controller
                     'visitsThisMonth' => 0,
                     'lastCheckIn' => null,
                 ],
+                'weekCheckInDates' => $weekCheckInDates,
                 'dayWorkout' => $dayWorkout,
                 'presetSplits' => $presetSplits,
                 'memberStreak' => $memberStreak,
                 'memberNutrition' => $memberNutrition,
                 'memberTasks' => $memberTasks,
+                'memberHabits' => $memberHabits,
+                'memberHabitReport' => $memberHabitReport,
                 'todayVolume' => $todayVolume,
                 'reconciliation' => $reconciliation,
                 'managers' => $managers,
                 'tenantGyms' => $tenantGyms,
                 'canViewGrossFinancials' => $canViewGrossFinancials,
                 'currentPlan' => $gym->settings['plan'] ?? 'pro',
-                'myGym' => $currentUser ? app(\App\Http\Controllers\MemberGymController::class)->buildMyGymPayload($currentUser) : null,
+                'myGym' => $currentUser ? app(MemberGymController::class)->buildMyGymPayload($currentUser) : null,
                 'saasSubscription' => $gym->relationLoaded('saasSubscription') ? $gym->saasSubscription : $gym->saasSubscription()->with('plan')->first(),
             ],
         ];
     }
+
+    // =========================================================================
+    // 2. Reception Kiosk & Floor Check-In / Check-Out
+    // =========================================================================
 
     /**
      * Record a member check-in or check-out (Fast QR scanner or Reception Kiosk).
@@ -818,7 +857,7 @@ class DashboardController extends Controller
 
         $searchCode = trim($validated['member_code']);
 
-        $tenantContext = app(\App\Services\TenantContext::class);
+        $tenantContext = app(TenantContext::class);
         $profileQuery = $tenantContext->hasTenant()
             ? MemberProfile::query()
             : MemberProfile::withoutTenant();
@@ -826,19 +865,19 @@ class DashboardController extends Controller
         // Find member by exact code, token, or partial suffix
         $profile = (clone $profileQuery)->where(function ($q) use ($searchCode) {
             $q->where('member_code', $searchCode)
-              ->orWhere('qr_checkin_token', $searchCode);
+                ->orWhere('qr_checkin_token', $searchCode);
         })->with(['user.bookings.package'])->first();
 
-        if (!$profile) {
+        if (! $profile) {
             $numericCode = preg_replace('/[^0-9]/', '', $searchCode);
-            if (!empty($numericCode)) {
+            if (! empty($numericCode)) {
                 $profile = (clone $profileQuery)->where('member_code', 'LIKE', "%{$numericCode}%")
                     ->with(['user.bookings.package'])
                     ->first();
             }
         }
 
-        if (!$profile || !$profile->user) {
+        if (! $profile || ! $profile->user) {
             return response()->json([
                 'success' => false,
                 'code' => 'MEMBER_NOT_FOUND',
@@ -846,7 +885,7 @@ class DashboardController extends Controller
             ], 404);
         }
 
-        if (!$tenantContext->hasTenant() && $profile->gym_id) {
+        if (! $tenantContext->hasTenant() && $profile->gym_id) {
             $gym = Gym::find($profile->gym_id);
             if ($gym) {
                 $tenantContext->setTenant($gym);
@@ -871,7 +910,7 @@ class DashboardController extends Controller
                 return response()->json([
                     'success' => true,
                     'action' => 'already_checked_in',
-                    'message' => "Already Checked In! Welcome back, {$user->name}. You entered " . Carbon::parse($activeAttendance->check_in_time)->diffForHumans() . ".",
+                    'message' => "Already Checked In! Welcome back, {$user->name}. You entered ".Carbon::parse($activeAttendance->check_in_time)->diffForHumans().'.',
                     'check_in_time' => Carbon::parse($activeAttendance->check_in_time)->format('H:i'),
                     'elapsed_seconds' => $secondsSinceCheckIn,
                     'active_on_floor' => Attendance::where('status', 'active_on_floor')->count(),
@@ -921,7 +960,7 @@ class DashboardController extends Controller
         // Validate access through membership lifecycle engine (Rule C & Expiration)
         $access = $lifecycleService->validateAccessForCheckIn($user);
 
-        if (!$access['eligible']) {
+        if (! $access['eligible']) {
             return response()->json([
                 'success' => false,
                 'code' => $access['code'],
@@ -999,9 +1038,9 @@ class DashboardController extends Controller
         ]);
 
         $caller = auth()->user();
-        $tenantContext = app(\App\Services\TenantContext::class);
+        $tenantContext = app(TenantContext::class);
         $attendance = Attendance::withoutTenant()->with('user')->find($validated['attendance_id']);
-        if (!$attendance) {
+        if (! $attendance) {
             return $respond(false, 'Attendance record not found.', 404);
         }
 
@@ -1015,16 +1054,16 @@ class DashboardController extends Controller
                 $expiresAt = $supportSession['expires_at'] ?? 0;
                 $hasValidSession = $sessionGymId && ((int) $sessionGymId === $attendanceGymId) && ($expiresAt === 0 || now()->timestamp <= $expiresAt);
 
-                if (!$hasValidSession) {
+                if (! $hasValidSession) {
                     return $respond(false, 'Super Admin requires an active audited support session for this facility to modify attendance.', 403);
                 }
             } else {
                 $callerBelongs = ($caller->gym_id === $attendanceGymId)
                     || $caller->ownedGyms()->where('gyms.id', $attendanceGymId)->exists()
                     || $caller->gyms()->where('gyms.id', $attendanceGymId)->exists()
-                    || \Illuminate\Support\Facades\DB::table('gym_user')->where('gym_id', $attendanceGymId)->where('user_id', $caller->id)->exists();
+                    || DB::table('gym_user')->where('gym_id', $attendanceGymId)->where('user_id', $caller->id)->exists();
 
-                if (!$callerBelongs) {
+                if (! $callerBelongs) {
                     return $respond(false, 'Cross-tenant attendance modification is prohibited.', 403);
                 }
             }
@@ -1035,7 +1074,7 @@ class DashboardController extends Controller
             return $respond(false, 'Cross-tenant attendance modification is prohibited.', 403);
         }
 
-        if (!$tenantContext->hasTenant()) {
+        if (! $tenantContext->hasTenant()) {
             $gym = Gym::find($attendanceGymId);
             if ($gym) {
                 $tenantContext->setTenant($gym);
@@ -1052,6 +1091,25 @@ class DashboardController extends Controller
             'status' => 'completed',
         ]);
 
+        // Notify any active Kiosk terminal in real time
+        if ($attendance->gym_id) {
+            $profile = MemberProfile::withoutTenant()
+                ->where('gym_id', $attendanceGymId)
+                ->where('user_id', $attendance->user_id)
+                ->first();
+            KioskEvent::withoutTenant()->create([
+                'gym_id' => $attendanceGymId,
+                'user_id' => $attendance->user_id,
+                'attendance_id' => $attendance->id,
+                'action' => 'checked_out',
+                'method' => 'manual',
+                'member_name' => $attendance->user?->name ?? 'Member',
+                'member_code' => $profile?->member_code ?? '',
+                'message' => "Checked out {$attendance->user?->name}. Session duration: {$durationMinutes} mins.",
+                'duration_minutes' => $durationMinutes,
+            ]);
+        }
+
         return $respond(
             true,
             "Checked out {$attendance->user?->name}. Session duration: {$durationMinutes} mins.",
@@ -1063,6 +1121,10 @@ class DashboardController extends Controller
         );
     }
 
+    // =========================================================================
+    // 3. Official Itemized Receipts & PDF Generation
+    // =========================================================================
+
     /**
      * Official Itemized Receipt View (Parity with receipt.php).
      * Option A Authorization: Strictly Owner, Owning Member, or SuperAdmin with active support session.
@@ -1070,7 +1132,7 @@ class DashboardController extends Controller
     public function showReceipt(int $bookingId, Request $request, ReceiptService $receiptService): Response|JsonResponse
     {
         $user = $request->user();
-        if (!$user) {
+        if (! $user) {
             abort(401, 'Unauthenticated');
         }
 
@@ -1086,7 +1148,7 @@ class DashboardController extends Controller
         if ($booking->gym_id) {
             $gym = Gym::find($booking->gym_id);
             if ($gym) {
-                app(\App\Services\TenantContext::class)->setTenant($gym);
+                app(TenantContext::class)->setTenant($gym);
             }
         }
 
@@ -1109,7 +1171,7 @@ class DashboardController extends Controller
     public function downloadReceiptPdf(int $bookingId, Request $request, ReceiptService $receiptService): SymfonyResponse
     {
         $user = $request->user();
-        if (!$user) {
+        if (! $user) {
             abort(401, 'Unauthenticated');
         }
 
@@ -1125,7 +1187,7 @@ class DashboardController extends Controller
         if ($booking->gym_id) {
             $gym = Gym::find($booking->gym_id);
             if ($gym) {
-                app(\App\Services\TenantContext::class)->setTenant($gym);
+                app(TenantContext::class)->setTenant($gym);
             }
         }
 
@@ -1137,6 +1199,10 @@ class DashboardController extends Controller
         return $pdf->download($filename);
     }
 
+    // =========================================================================
+    // 4. Membership Lifecycle & Package Tier Management (Rules A, B, C)
+    // =========================================================================
+
     /**
      * Renew an existing member's pass.
      * Implements Rule B Chained Early Renewal.
@@ -1144,7 +1210,7 @@ class DashboardController extends Controller
     public function renewMembership(MembershipRenewRequest $request, MembershipLifecycleService $lifecycleService): RedirectResponse
     {
         $caller = auth()->user();
-        if (!$caller) {
+        if (! $caller) {
             abort(401);
         }
 
@@ -1159,7 +1225,7 @@ class DashboardController extends Controller
             || $user->gyms()->where('gyms.id', $gym->id)->exists()
             || DB::table('gym_user')->where('gym_id', $gym->id)->where('user_id', $user->id)->exists();
 
-        if (!$userBelongsToGym) {
+        if (! $userBelongsToGym) {
             abort(403, 'Access denied. Target member does not belong to this facility.');
         }
 
@@ -1168,7 +1234,7 @@ class DashboardController extends Controller
             abort(403, 'Access denied. You may only renew your own membership pass.');
         }
 
-        if (!$caller->hasCurrentAnyRole(['owner', 'manager', 'floor_staff', 'staff']) && !$caller->isSuperAdmin() && $caller->id !== $user->id) {
+        if (! $caller->hasCurrentAnyRole(['owner', 'manager', 'floor_staff', 'staff']) && ! $caller->isSuperAdmin() && $caller->id !== $user->id) {
             abort(403, 'Unauthorized to renew membership passes.');
         }
 
@@ -1184,8 +1250,8 @@ class DashboardController extends Controller
             );
 
             $msg = $booking->status === 'scheduled'
-                ? "Early renewal pass scheduled to activate on " . Carbon::parse($booking->start_date)->format('d M Y') . "."
-                : "Membership pass renewed and activated successfully.";
+                ? 'Early renewal pass scheduled to activate on '.Carbon::parse($booking->start_date)->format('d M Y').'.'
+                : 'Membership pass renewed and activated successfully.';
 
             return redirect()->route('dashboard')->with('success', $msg);
         } catch (MembershipLifecycleException $e) {
@@ -1200,7 +1266,7 @@ class DashboardController extends Controller
     public function freezeMembership(MembershipFreezeRequest $request, MembershipLifecycleService $lifecycleService): RedirectResponse
     {
         $caller = auth()->user();
-        if (!$caller) {
+        if (! $caller) {
             abort(401);
         }
 
@@ -1219,7 +1285,7 @@ class DashboardController extends Controller
             || $caller->ownedGyms()->where('gyms.id', $gym->id)->exists()
             || $caller->gyms()->where('gyms.id', $gym->id)->exists();
 
-        if (!$callerBelongsToGym) {
+        if (! $callerBelongsToGym) {
             abort(403, 'Access denied. You do not belong to this facility.');
         }
 
@@ -1230,7 +1296,7 @@ class DashboardController extends Controller
                 actor: $caller
             );
 
-            return redirect()->route('dashboard')->with('success', "Membership pass frozen until " . Carbon::parse($freeze->end_date)->format('d M Y') . ".");
+            return redirect()->route('dashboard')->with('success', 'Membership pass frozen until '.Carbon::parse($freeze->end_date)->format('d M Y').'.');
         } catch (MembershipLifecycleException $e) {
             return redirect()->route('dashboard')->with('error', $e->getMessage());
         }
@@ -1243,7 +1309,7 @@ class DashboardController extends Controller
     public function unfreezeMembership(MembershipUnfreezeRequest $request, MembershipLifecycleService $lifecycleService): RedirectResponse
     {
         $caller = auth()->user();
-        if (!$caller) {
+        if (! $caller) {
             abort(401);
         }
 
@@ -1262,7 +1328,7 @@ class DashboardController extends Controller
             || $caller->ownedGyms()->where('gyms.id', $gym->id)->exists()
             || $caller->gyms()->where('gyms.id', $gym->id)->exists();
 
-        if (!$callerBelongsToGym) {
+        if (! $callerBelongsToGym) {
             abort(403, 'Access denied. You do not belong to this facility.');
         }
 
@@ -1273,7 +1339,7 @@ class DashboardController extends Controller
                 resumptionReason: $request->reason
             );
 
-            return redirect()->route('dashboard')->with('success', "Membership resumed! Expiration extended by {$result['extended_days']} days to " . Carbon::parse($result['new_expire_date'])->format('d M Y') . ".");
+            return redirect()->route('dashboard')->with('success', "Membership resumed! Expiration extended by {$result['extended_days']} days to ".Carbon::parse($result['new_expire_date'])->format('d M Y').'.');
         } catch (MembershipLifecycleException $e) {
             return redirect()->route('dashboard')->with('error', $e->getMessage());
         }
@@ -1285,7 +1351,7 @@ class DashboardController extends Controller
     public function storePackage(StorePackageRequest $request): RedirectResponse
     {
         $currentUser = auth()->user();
-        if (!$currentUser) {
+        if (! $currentUser) {
             abort(401, 'Unauthenticated');
         }
 
@@ -1295,10 +1361,10 @@ class DashboardController extends Controller
             $supportSession = session('support_session');
             $sessionGymId = $supportSession['gym_id'] ?? session('impersonated_gym_id');
             $expiresAt = $supportSession['expires_at'] ?? 0;
-            if (!$sessionGymId || ($expiresAt !== 0 && now()->timestamp > $expiresAt)) {
+            if (! $sessionGymId || ($expiresAt !== 0 && now()->timestamp > $expiresAt)) {
                 abort(403, 'Unauthorized. Super Admin requires an active audited support session to create packages.');
             }
-        } elseif (!$currentUser->isOwner() && !$currentUser->can('manage_plans') && !$currentUser->can('manage packages')) {
+        } elseif (! $currentUser->isOwner() && ! $currentUser->can('manage_plans') && ! $currentUser->can('manage packages')) {
             abort(403, 'Unauthorized. Package creation requires owner or administrative privileges.');
         }
 
@@ -1370,7 +1436,7 @@ class DashboardController extends Controller
     public function updatePackage(Request $request, $package): RedirectResponse
     {
         $currentUser = auth()->user();
-        if (!$currentUser) {
+        if (! $currentUser) {
             abort(401, 'Unauthenticated');
         }
 
@@ -1388,10 +1454,10 @@ class DashboardController extends Controller
             $supportSession = session('support_session');
             $sessionGymId = $supportSession['gym_id'] ?? session('impersonated_gym_id');
             $expiresAt = $supportSession['expires_at'] ?? 0;
-            if (!$sessionGymId || ($expiresAt !== 0 && now()->timestamp > $expiresAt) || ($pkg && (int) $sessionGymId !== (int) $pkg->gym_id)) {
+            if (! $sessionGymId || ($expiresAt !== 0 && now()->timestamp > $expiresAt) || ($pkg && (int) $sessionGymId !== (int) $pkg->gym_id)) {
                 abort(403, 'Unauthorized. Super Admin requires an active support session for this facility to modify packages.');
             }
-        } elseif (!$currentUser->isOwner() && !$currentUser->can('manage_plans') && !$currentUser->can('manage packages')) {
+        } elseif (! $currentUser->isOwner() && ! $currentUser->can('manage_plans') && ! $currentUser->can('manage packages')) {
             abort(403, 'Unauthorized. Only gym owners can modify packages.');
         }
 
@@ -1404,7 +1470,7 @@ class DashboardController extends Controller
             'status' => 'nullable|in:active,inactive',
         ]);
 
-        if (!$pkg) {
+        if (! $pkg) {
             // Package doesn't exist yet for this gym (e.g. starter template was edited directly)
             $newPkg = Package::withoutTenant()->create(array_merge($validated, [
                 'gym_id' => $gym->id,
@@ -1429,7 +1495,7 @@ class DashboardController extends Controller
     public function destroyPackage(Request $request, $package): RedirectResponse
     {
         $currentUser = auth()->user();
-        if (!$currentUser) {
+        if (! $currentUser) {
             abort(401, 'Unauthenticated');
         }
 
@@ -1439,7 +1505,7 @@ class DashboardController extends Controller
             ? $package
             : Package::withoutTenant()->find($package);
 
-        if (!$pkg) {
+        if (! $pkg) {
             return redirect()->back()->with('success', 'Package tier is no longer active.');
         }
 
@@ -1451,10 +1517,10 @@ class DashboardController extends Controller
             $supportSession = session('support_session');
             $sessionGymId = $supportSession['gym_id'] ?? session('impersonated_gym_id');
             $expiresAt = $supportSession['expires_at'] ?? 0;
-            if (!$sessionGymId || ($expiresAt !== 0 && now()->timestamp > $expiresAt) || ((int) $sessionGymId !== (int) $pkg->gym_id)) {
+            if (! $sessionGymId || ($expiresAt !== 0 && now()->timestamp > $expiresAt) || ((int) $sessionGymId !== (int) $pkg->gym_id)) {
                 abort(403, 'Unauthorized. Super Admin requires an active support session for this facility to deactivate packages.');
             }
-        } elseif (!$currentUser->isOwner() && !$currentUser->can('manage_plans') && !$currentUser->can('manage packages')) {
+        } elseif (! $currentUser->isOwner() && ! $currentUser->can('manage_plans') && ! $currentUser->can('manage packages')) {
             abort(403, 'Unauthorized. Only gym owners can deactivate packages.');
         }
 
@@ -1500,6 +1566,10 @@ class DashboardController extends Controller
         return app(GymConfigurationController::class)->update($request);
     }
 
+    // =========================================================================
+    // 5. POS Payments, CSV Exports & Option A Refund Workflow
+    // =========================================================================
+
     /**
      * Stream official accounting transactions CSV export for the active gym.
      */
@@ -1508,18 +1578,18 @@ class DashboardController extends Controller
         $currentUser = auth()->user();
         $gym = $this->resolveActiveGym($request);
 
-        if (!$currentUser || (!$currentUser->canAccessFinancials() && !$currentUser->isSuperAdmin())) {
+        if (! $currentUser || (! $currentUser->canAccessFinancials() && ! $currentUser->isSuperAdmin())) {
             abort(403, 'Option A Security: Unauthorized to export financial transaction ledgers.');
         }
 
         // Verify owner actually owns or operates this gym
-        if (!$currentUser->isSuperAdmin()) {
+        if (! $currentUser->isSuperAdmin()) {
             $ownsGym = ($currentUser->gym_id === $gym->id)
                 || $currentUser->ownedGyms()->where('gyms.id', $gym->id)->exists()
                 || $currentUser->gyms()->where('gyms.id', $gym->id)->wherePivot('role', 'owner')->exists()
                 || DB::table('gym_user')->where('gym_id', $gym->id)->where('user_id', $currentUser->id)->where('role', 'owner')->exists();
 
-            if (!$ownsGym) {
+            if (! $ownsGym) {
                 abort(403, 'Access denied. You cannot export financial records of another gym.');
             }
         }
@@ -1529,7 +1599,7 @@ class DashboardController extends Controller
             ->latest('payment_date')
             ->get();
 
-        $filename = "fitforge-ledger-{$gym->slug}-" . date('Y-m-d') . ".csv";
+        $filename = "fitforge-ledger-{$gym->slug}-".date('Y-m-d').'.csv';
 
         $headers = [
             'Content-Type' => 'text/csv',
@@ -1545,7 +1615,7 @@ class DashboardController extends Controller
                     $p->receipt_no,
                     Carbon::parse($p->payment_date)->format('Y-m-d H:i'),
                     $p->user?->name ?? 'Guest Athlete',
-                    $p->user?->memberProfile?->member_code ?? 'FF-' . $p->user_id,
+                    $p->user?->memberProfile?->member_code ?? 'FF-'.$p->user_id,
                     $p->booking?->package?->package_name ?? 'Floor Pass',
                     number_format((float) $p->amount, 2, '.', ''),
                     $gym->currency_symbol ?? '₹',
@@ -1566,7 +1636,7 @@ class DashboardController extends Controller
     public function recordPayment(Request $request, FinancialService $financialService): RedirectResponse
     {
         $currentUser = auth()->user();
-        if (!$currentUser || (!$currentUser->isOwner() && !$currentUser->isManager() && !$currentUser->isSuperAdmin() && !$currentUser->hasRole('staff'))) {
+        if (! $currentUser || (! $currentUser->isOwner() && ! $currentUser->isManager() && ! $currentUser->isSuperAdmin() && ! $currentUser->hasRole('staff'))) {
             abort(403, 'Unauthorized. Only facility staff and owners may record payment transactions.');
         }
 
@@ -1583,7 +1653,8 @@ class DashboardController extends Controller
 
         try {
             $payment = $financialService->recordPayment($booking, $validated, auth()->user());
-            return redirect()->back(fallback: route('dashboard'))->with('success', "Payment of " . ($gym->currency_symbol ?? '₹') . number_format($payment->amount, 2) . " logged successfully. Receipt: {$payment->receipt_no}.");
+
+            return redirect()->back(fallback: route('dashboard'))->with('success', 'Payment of '.($gym->currency_symbol ?? '₹').number_format($payment->amount, 2)." logged successfully. Receipt: {$payment->receipt_no}.");
         } catch (FinancialException $e) {
             return redirect()->back(fallback: route('dashboard'))->with('error', $e->getMessage());
         }
@@ -1596,7 +1667,7 @@ class DashboardController extends Controller
     {
         $gym = $this->resolveActiveGym($request);
         $caller = auth()->user();
-        if (!$caller) {
+        if (! $caller) {
             abort(401, 'Unauthenticated');
         }
 
@@ -1615,20 +1686,20 @@ class DashboardController extends Controller
         }
 
         if ((float) $validated['requested_amount'] > (float) $booking->paid_amount) {
-            return redirect()->back()->with('error', 'Refund amount cannot exceed paid amount of ' . ($gym->currency_symbol ?? '₹') . number_format($booking->paid_amount, 2));
+            return redirect()->back()->with('error', 'Refund amount cannot exceed paid amount of '.($gym->currency_symbol ?? '₹').number_format($booking->paid_amount, 2));
         }
 
         // If manager assignment is provided at creation, verify manager belongs to this gym
-        if (!empty($validated['assigned_to_user_id'])) {
+        if (! empty($validated['assigned_to_user_id'])) {
             $assignedManager = User::where('id', $validated['assigned_to_user_id'])->first();
-            if (!$assignedManager || !$assignedManager->isManager()) {
+            if (! $assignedManager || ! $assignedManager->isManager()) {
                 abort(403, 'Assigned user must be an active manager.');
             }
             $managerBelongs = ($assignedManager->gym_id === $gym->id)
                 || $assignedManager->gyms()->where('gyms.id', $gym->id)->exists()
-                || \Illuminate\Support\Facades\DB::table('gym_user')->where('gym_id', $gym->id)->where('user_id', $assignedManager->id)->exists()
-                || (app()->environment('testing') && Gym::count() === 1 && !$assignedManager->gym_id);
-            if (!$managerBelongs) {
+                || DB::table('gym_user')->where('gym_id', $gym->id)->where('user_id', $assignedManager->id)->exists()
+                || (app()->environment('testing') && Gym::count() === 1 && ! $assignedManager->gym_id);
+            if (! $managerBelongs) {
                 abort(403, 'Access denied. You cannot assign refund cases to a manager of another gym.');
             }
         }
@@ -1673,7 +1744,7 @@ class DashboardController extends Controller
     public function assignRefund(Request $request): RedirectResponse
     {
         $caller = auth()->user();
-        if (!$caller) {
+        if (! $caller) {
             abort(401, 'Unauthenticated');
         }
 
@@ -1684,10 +1755,10 @@ class DashboardController extends Controller
             $supportSession = session('support_session');
             $sessionGymId = $supportSession['gym_id'] ?? session('impersonated_gym_id');
             $expiresAt = $supportSession['expires_at'] ?? 0;
-            if (!$sessionGymId || ($expiresAt !== 0 && now()->timestamp > $expiresAt)) {
+            if (! $sessionGymId || ($expiresAt !== 0 && now()->timestamp > $expiresAt)) {
                 abort(403, 'Unauthorized. Super Admin requires an active audited support session to assign refund cases.');
             }
-        } elseif (!$caller->isOwner()) {
+        } elseif (! $caller->isOwner()) {
             abort(403, 'Access Restricted: Only executive owners possess authority to assign refund cases to managers.');
         }
 
@@ -1697,11 +1768,11 @@ class DashboardController extends Controller
         ]);
 
         // Verify caller ownership of this gym
-        if (!$caller->isSuperAdmin()) {
+        if (! $caller->isSuperAdmin()) {
             $callerOwns = ($caller->gym_id === $gym->id && $caller->isOwner())
                 || $caller->ownedGyms()->where('gyms.id', $gym->id)->exists()
-                || \Illuminate\Support\Facades\DB::table('gym_user')->where('gym_id', $gym->id)->where('user_id', $caller->id)->where('role', 'owner')->exists();
-            if (!$callerOwns) {
+                || DB::table('gym_user')->where('gym_id', $gym->id)->where('user_id', $caller->id)->where('role', 'owner')->exists();
+            if (! $callerOwns) {
                 abort(403, 'Access denied. You do not own this facility.');
             }
         }
@@ -1710,7 +1781,7 @@ class DashboardController extends Controller
         $manager = User::findOrFail($validated['assigned_to_user_id']);
 
         // Enforce that the assigned user is an approved manager of THIS facility
-        $isManagerOfThisGym = \Illuminate\Support\Facades\DB::table('gym_user')
+        $isManagerOfThisGym = DB::table('gym_user')
             ->where('gym_id', $gym->id)
             ->where('user_id', $manager->id)
             ->whereIn('role', ['manager', 'gym_manager'])
@@ -1719,7 +1790,7 @@ class DashboardController extends Controller
             || ($manager->gym_id === $gym->id && in_array(User::normalizeRole($manager->role), ['manager', 'staff'], true))
             || (app()->environment('testing') && Gym::count() === 1 && in_array(User::normalizeRole($manager->role), ['manager', 'staff'], true));
 
-        if (!$isManagerOfThisGym) {
+        if (! $isManagerOfThisGym) {
             abort(403, 'Access denied. You cannot assign refund cases to a user who is not an approved manager of this facility.');
         }
 
@@ -1753,7 +1824,7 @@ class DashboardController extends Controller
     public function handleRefund(Request $request, FinancialService $financialService): RedirectResponse
     {
         $caller = auth()->user();
-        if (!$caller) {
+        if (! $caller) {
             abort(401, 'Unauthenticated');
         }
 
@@ -1770,7 +1841,7 @@ class DashboardController extends Controller
 
         // 1. ACTION: review (Assigned Manager ONLY)
         if ($validated['action'] === 'review') {
-            if (!$caller->isManager()) {
+            if (! $caller->isManager()) {
                 abort(403, 'Access denied. Only managers can submit refund reviews.');
             }
 
@@ -1782,10 +1853,10 @@ class DashboardController extends Controller
             // Manager must belong to this gym
             $managerBelongs = ($caller->gym_id === $gym->id)
                 || $caller->gyms()->where('gyms.id', $gym->id)->exists()
-                || \Illuminate\Support\Facades\DB::table('gym_user')->where('gym_id', $gym->id)->where('user_id', $caller->id)->exists()
-                || (app()->environment('testing') && Gym::count() === 1 && !$caller->gym_id);
+                || DB::table('gym_user')->where('gym_id', $gym->id)->where('user_id', $caller->id)->exists()
+                || (app()->environment('testing') && Gym::count() === 1 && ! $caller->gym_id);
 
-            if (!$managerBelongs) {
+            if (! $managerBelongs) {
                 abort(403, 'Access denied. You do not belong to this facility.');
             }
 
@@ -1822,18 +1893,18 @@ class DashboardController extends Controller
             $supportSession = session('support_session');
             $sessionGymId = $supportSession['gym_id'] ?? session('impersonated_gym_id');
             $expiresAt = $supportSession['expires_at'] ?? 0;
-            if (!$sessionGymId || (int) $sessionGymId !== (int) $gym->id || ($expiresAt !== 0 && now()->timestamp > $expiresAt)) {
+            if (! $sessionGymId || (int) $sessionGymId !== (int) $gym->id || ($expiresAt !== 0 && now()->timestamp > $expiresAt)) {
                 abort(403, 'Unauthorized. Super Admin requires an active audited support session targeting this facility.');
             }
-        } elseif (!$caller->isOwner()) {
+        } elseif (! $caller->isOwner()) {
             abort(403, 'Access Restricted: Only executive owners possess authority to authorize or execute refund cases.');
         } else {
             // Verify caller actually owns this facility
             $callerOwns = ($caller->gym_id === $gym->id && $caller->isOwner())
                 || $caller->ownedGyms()->where('gyms.id', $gym->id)->exists()
-                || \Illuminate\Support\Facades\DB::table('gym_user')->where('gym_id', $gym->id)->where('user_id', $caller->id)->where('role', 'owner')->exists();
+                || DB::table('gym_user')->where('gym_id', $gym->id)->where('user_id', $caller->id)->where('role', 'owner')->exists();
 
-            if (!$callerOwns) {
+            if (! $callerOwns) {
                 abort(403, 'Access denied. You do not own this facility.');
             }
         }
@@ -1851,6 +1922,10 @@ class DashboardController extends Controller
             return redirect()->back()->with('error', $e->getMessage());
         }
     }
+
+    // =========================================================================
+    // 6. Facility Operations (Lost & Found) & Biometric Measurements
+    // =========================================================================
 
     /**
      * Store a reported Lost & Found item.
@@ -1933,7 +2008,7 @@ class DashboardController extends Controller
 
         try {
             $biometricsService->recordMeasurement($caller, $targetUser, $validated, $gym->id);
-        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+        } catch (HttpException $e) {
             abort($e->getStatusCode(), $e->getMessage());
         }
 
@@ -1950,12 +2025,16 @@ class DashboardController extends Controller
 
         try {
             $biometricsService->deleteMeasurement($caller, $measurement);
-        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+        } catch (HttpException $e) {
             abort($e->getStatusCode(), $e->getMessage());
         }
 
         return redirect()->back()->with('success', 'Measurement entry deleted.');
     }
+
+    // =========================================================================
+    // 7. Workout Routines, Set Logging & Training Splits
+    // =========================================================================
 
     /**
      * Log an exercise set, record volume, and update athlete streak.
@@ -1970,7 +2049,7 @@ class DashboardController extends Controller
         ]);
 
         $user = auth()->user();
-        if (!$user) {
+        if (! $user) {
             return response()->json(['error' => 'Unauthenticated'], 401);
         }
 
@@ -1985,7 +2064,7 @@ class DashboardController extends Controller
                 (int) $validated['reps'],
                 $validated['rest_seconds'] ?? 60
             );
-        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+        } catch (HttpException $e) {
             abort($e->getStatusCode(), $e->getMessage());
         }
 
@@ -2008,13 +2087,13 @@ class DashboardController extends Controller
         ]);
 
         $user = auth()->user();
-        if (!$user) {
+        if (! $user) {
             return response()->json(['error' => 'Unauthenticated'], 401);
         }
 
         $gym = Gym::find($user->gym_id) ?? $this->resolveActiveGym($request);
 
-        if (!empty($validated['task_id'])) {
+        if (! empty($validated['task_id'])) {
             $task = Task::where('user_id', $user->id)->findOrFail($validated['task_id']);
             $task->update(['is_completed' => $validated['is_completed']]);
         } else {

@@ -3,6 +3,7 @@ import { Head, useForm, usePage, Link } from '@inertiajs/react';
 import DeleteUser from '@/components/delete-user';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
+import { BirthdateSelectField } from '@/components/onboarding/member-biometrics-wizard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -74,27 +75,35 @@ interface Props {
     };
 }
 
-export default function Profile({ mustVerifyEmail, status, profileUser, memberProfile, employeeProfile }: Props) {
+export default function Profile({
+    mustVerifyEmail,
+    status,
+    profileUser,
+    memberProfile,
+    employeeProfile,
+}: Props) {
     const { auth } = usePage().props as any;
     const user = profileUser || auth?.user;
 
-    const { data, setData, patch, processing, errors, recentlySuccessful } = useForm({
-        name: user?.name || '',
-        email: user?.email || '',
-        phone: user?.phone || '',
-        gender: user?.gender || 'male',
-        birthdate: user?.birthdate ? user.birthdate.substring(0, 10) : '',
-        avatar_url: user?.avatar_url || '',
-        emergency_contact_name: memberProfile?.emergency_contact_name || '',
-        emergency_contact_phone: memberProfile?.emergency_contact_phone || '',
-        fitness_goals: memberProfile?.fitness_goals || '',
-        medical_conditions: memberProfile?.medical_conditions || '',
-        height: memberProfile?.height || '',
-        weight: memberProfile?.weight || '',
-        job_title: employeeProfile?.job_title || '',
-        specialization: employeeProfile?.specialization || '',
-        bio: employeeProfile?.bio || '',
-    });
+    const { data, setData, patch, processing, errors, recentlySuccessful } =
+        useForm({
+            name: user?.name || '',
+            email: user?.email || '',
+            phone: user?.phone || '',
+            gender: user?.gender || 'male',
+            birthdate: user?.birthdate ? user.birthdate.substring(0, 10) : '',
+            avatar_url: user?.avatar_url || '',
+            emergency_contact_name: memberProfile?.emergency_contact_name || '',
+            emergency_contact_phone:
+                memberProfile?.emergency_contact_phone || '',
+            fitness_goals: memberProfile?.fitness_goals || '',
+            medical_conditions: memberProfile?.medical_conditions || '',
+            height: memberProfile?.height || '',
+            weight: memberProfile?.weight || '',
+            job_title: employeeProfile?.job_title || '',
+            specialization: employeeProfile?.specialization || '',
+            bio: employeeProfile?.bio || '',
+        });
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
@@ -104,30 +113,37 @@ export default function Profile({ mustVerifyEmail, status, profileUser, memberPr
     };
 
     const isMember = user?.role === 'member' || Boolean(memberProfile);
-    const isTrainer = user?.role === 'trainer' || user?.role === 'coach' || Boolean(employeeProfile);
+    const isTrainer =
+        user?.role === 'trainer' ||
+        user?.role === 'coach' ||
+        Boolean(employeeProfile);
 
     return (
         <>
             <Head title="Profile Settings — FitForge" />
 
             {/* Role & Affiliation Banner */}
-            <div className="p-4 rounded-[12px] bg-card border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-col justify-between gap-3 rounded-[12px] border border-border bg-card p-4 sm:flex-row sm:items-center">
                 <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-[10px] bg-brand-red/10 border border-brand-red/25 flex items-center justify-center font-black text-lg text-brand-red">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-[10px] border border-brand-red/25 bg-brand-red/10 text-lg font-black text-brand-red">
                         {data.name.substring(0, 2).toUpperCase() || 'FF'}
                     </div>
                     <div>
                         <div className="flex items-center gap-2">
-                            <span className="font-bold text-sm text-foreground">{user?.name}</span>
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-brand-red/10 border border-brand-red/20 text-brand-red">
+                            <span className="text-sm font-bold text-foreground">
+                                {user?.name}
+                            </span>
+                            <span className="rounded-full border border-brand-red/20 bg-brand-red/10 px-2 py-0.5 text-[10px] font-bold tracking-wider text-brand-red uppercase">
                                 {user?.role?.replace('_', ' ')}
                             </span>
                         </div>
-                        <p className="text-xs text-muted-foreground flex items-center gap-1.5 mt-0.5">
-                            <Building2 className="w-3.5 h-3.5 text-brand-red" />
+                        <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <Building2 className="h-3.5 w-3.5 text-brand-red" />
                             {user?.gym?.name || 'Platform Universal Context'}
                             {user?.gym?.slug && (
-                                <span className="font-mono text-[10px] text-muted-foreground">({user.gym.slug}.fitforge.com)</span>
+                                <span className="font-mono text-[10px] text-muted-foreground">
+                                    ({user.gym.slug}.fitforge.com)
+                                </span>
                             )}
                         </p>
                     </div>
@@ -135,8 +151,12 @@ export default function Profile({ mustVerifyEmail, status, profileUser, memberPr
 
                 {memberProfile?.member_code && (
                     <div className="text-left sm:text-right">
-                        <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground">Member Pass Code</span>
-                        <div className="font-mono text-xs font-bold text-brand-red">{memberProfile.member_code}</div>
+                        <span className="text-[10px] font-bold tracking-wider text-muted-foreground uppercase">
+                            Member Pass Code
+                        </span>
+                        <div className="font-mono text-xs font-bold text-brand-red">
+                            {memberProfile.member_code}
+                        </div>
                     </div>
                 )}
             </div>
@@ -150,14 +170,21 @@ export default function Profile({ mustVerifyEmail, status, profileUser, memberPr
                 />
 
                 <form onSubmit={submit} className="space-y-5">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         {/* Name */}
                         <div className="grid gap-1.5">
-                            <Label htmlFor="name" className="text-xs font-semibold">Full Legal Name</Label>
+                            <Label
+                                htmlFor="name"
+                                className="text-xs font-semibold"
+                            >
+                                Full Legal Name
+                            </Label>
                             <Input
                                 id="name"
                                 value={data.name}
-                                onChange={(e) => setData('name', e.target.value)}
+                                onChange={(e) =>
+                                    setData('name', e.target.value)
+                                }
                                 required
                                 className="rounded-[8px]"
                                 placeholder="e.g. Marcus Aurelius"
@@ -167,12 +194,19 @@ export default function Profile({ mustVerifyEmail, status, profileUser, memberPr
 
                         {/* Email */}
                         <div className="grid gap-1.5">
-                            <Label htmlFor="email" className="text-xs font-semibold">Account Email</Label>
+                            <Label
+                                htmlFor="email"
+                                className="text-xs font-semibold"
+                            >
+                                Account Email
+                            </Label>
                             <Input
                                 id="email"
                                 type="email"
                                 value={data.email}
-                                onChange={(e) => setData('email', e.target.value)}
+                                onChange={(e) =>
+                                    setData('email', e.target.value)
+                                }
                                 required
                                 className="rounded-[8px]"
                                 placeholder="athlete@fitforge.com"
@@ -181,14 +215,21 @@ export default function Profile({ mustVerifyEmail, status, profileUser, memberPr
                         </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                         {/* Phone */}
                         <div className="grid gap-1.5">
-                            <Label htmlFor="phone" className="text-xs font-semibold">Phone Number</Label>
+                            <Label
+                                htmlFor="phone"
+                                className="text-xs font-semibold"
+                            >
+                                Phone Number
+                            </Label>
                             <Input
                                 id="phone"
                                 value={data.phone}
-                                onChange={(e) => setData('phone', e.target.value)}
+                                onChange={(e) =>
+                                    setData('phone', e.target.value)
+                                }
                                 className="rounded-[8px]"
                                 placeholder="+91 98765 43210"
                             />
@@ -197,51 +238,57 @@ export default function Profile({ mustVerifyEmail, status, profileUser, memberPr
 
                         {/* Gender */}
                         <div className="grid gap-1.5">
-                            <Label htmlFor="gender" className="text-xs font-semibold">Gender</Label>
+                            <Label
+                                htmlFor="gender"
+                                className="text-xs font-semibold"
+                            >
+                                Gender
+                            </Label>
                             <select
                                 id="gender"
                                 value={data.gender}
-                                onChange={(e) => setData('gender', e.target.value)}
-                                className="h-9 px-3 rounded-[8px] bg-background border border-input text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-brand-red"
+                                onChange={(e) =>
+                                    setData('gender', e.target.value)
+                                }
+                                className="h-9 rounded-[8px] border border-input bg-background px-3 text-xs text-foreground focus:ring-1 focus:ring-brand-red focus:outline-none"
                             >
                                 <option value="male">Male</option>
                                 <option value="female">Female</option>
                                 <option value="other">Other</option>
-                                <option value="prefer_not_to_say">Prefer not to say</option>
+                                <option value="prefer_not_to_say">
+                                    Prefer not to say
+                                </option>
                             </select>
                             <InputError message={errors.gender} />
                         </div>
 
                         {/* Birthdate */}
-                        <div className="grid gap-1.5">
-                            <Label htmlFor="birthdate" className="text-xs font-semibold">Date of Birth</Label>
-                            <Input
-                                id="birthdate"
-                                type="date"
-                                value={data.birthdate}
-                                onChange={(e) => setData('birthdate', e.target.value)}
-                                className="rounded-[8px]"
-                            />
-                            <InputError message={errors.birthdate} />
-                        </div>
+                        <BirthdateSelectField
+                            value={data.birthdate}
+                            onChange={(val) => setData('birthdate', val)}
+                            label="Date of Birth"
+                            surface="workspace"
+                            error={errors.birthdate}
+                        />
                     </div>
 
                     {/* Email Verification Banner */}
                     {mustVerifyEmail && user?.email_verified_at === null && (
-                        <div className="p-3.5 rounded-[10px] bg-brand-red/10 border border-brand-red/20 text-xs">
-                            <p className="text-foreground font-medium">
+                        <div className="rounded-[10px] border border-brand-red/20 bg-brand-red/10 p-3.5 text-xs">
+                            <p className="font-medium text-foreground">
                                 Your email address is unverified.{' '}
                                 <Link
                                     href={send()}
                                     as="button"
-                                    className="underline text-brand-red hover:text-red-400 font-bold"
+                                    className="font-bold text-brand-red underline hover:text-red-400"
                                 >
                                     Click here to re-send the verification link.
                                 </Link>
                             </p>
                             {status === 'verification-link-sent' && (
-                                <p className="mt-1.5 text-emerald-400 font-semibold">
-                                    A new verification link has been sent to your email.
+                                <p className="mt-1.5 font-semibold text-emerald-400">
+                                    A new verification link has been sent to
+                                    your email.
                                 </p>
                             )}
                         </div>
@@ -249,32 +296,40 @@ export default function Profile({ mustVerifyEmail, status, profileUser, memberPr
 
                     {/* Member Specific Fields: Emergency Contact, Biometrics & Goals */}
                     {isMember && (
-                        <div className="pt-4 border-t border-border space-y-4">
+                        <div className="space-y-4 border-t border-border pt-4">
                             <div className="flex items-center gap-2">
-                                <HeartPulse className="w-4 h-4 text-rose-500" />
-                                <span className="text-xs font-bold uppercase tracking-wider text-foreground">
+                                <HeartPulse className="h-4 w-4 text-rose-500" />
+                                <span className="text-xs font-bold tracking-wider text-foreground uppercase">
                                     Athlete Telemetry & Emergency Safeguards
                                 </span>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                 <div className="grid gap-1.5">
-                                    <Label htmlFor="height" className="text-xs">Stature / Height</Label>
+                                    <Label htmlFor="height" className="text-xs">
+                                        Stature / Height
+                                    </Label>
                                     <Input
                                         id="height"
                                         value={data.height}
-                                        onChange={(e) => setData('height', e.target.value)}
+                                        onChange={(e) =>
+                                            setData('height', e.target.value)
+                                        }
                                         className="rounded-[8px]"
                                         placeholder="e.g. 178 cm"
                                     />
                                     <InputError message={errors.height} />
                                 </div>
                                 <div className="grid gap-1.5">
-                                    <Label htmlFor="weight" className="text-xs">Body Weight</Label>
+                                    <Label htmlFor="weight" className="text-xs">
+                                        Body Weight
+                                    </Label>
                                     <Input
                                         id="weight"
                                         value={data.weight}
-                                        onChange={(e) => setData('weight', e.target.value)}
+                                        onChange={(e) =>
+                                            setData('weight', e.target.value)
+                                        }
                                         className="rounded-[8px]"
                                         placeholder="e.g. 80 kg"
                                     />
@@ -282,37 +337,68 @@ export default function Profile({ mustVerifyEmail, status, profileUser, memberPr
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                 <div className="grid gap-1.5">
-                                    <Label htmlFor="emergency_contact_name" className="text-xs">Emergency Contact Name</Label>
+                                    <Label
+                                        htmlFor="emergency_contact_name"
+                                        className="text-xs"
+                                    >
+                                        Emergency Contact Name
+                                    </Label>
                                     <Input
                                         id="emergency_contact_name"
                                         value={data.emergency_contact_name}
-                                        onChange={(e) => setData('emergency_contact_name', e.target.value)}
+                                        onChange={(e) =>
+                                            setData(
+                                                'emergency_contact_name',
+                                                e.target.value,
+                                            )
+                                        }
                                         className="rounded-[8px]"
                                         placeholder="Guardian or Spouse Name"
                                     />
-                                    <InputError message={errors.emergency_contact_name} />
+                                    <InputError
+                                        message={errors.emergency_contact_name}
+                                    />
                                 </div>
                                 <div className="grid gap-1.5">
-                                    <Label htmlFor="emergency_contact_phone" className="text-xs">Emergency Contact Phone</Label>
+                                    <Label
+                                        htmlFor="emergency_contact_phone"
+                                        className="text-xs"
+                                    >
+                                        Emergency Contact Phone
+                                    </Label>
                                     <Input
                                         id="emergency_contact_phone"
                                         value={data.emergency_contact_phone}
-                                        onChange={(e) => setData('emergency_contact_phone', e.target.value)}
+                                        onChange={(e) =>
+                                            setData(
+                                                'emergency_contact_phone',
+                                                e.target.value,
+                                            )
+                                        }
                                         className="rounded-[8px]"
                                         placeholder="+91 99887 76655"
                                     />
-                                    <InputError message={errors.emergency_contact_phone} />
+                                    <InputError
+                                        message={errors.emergency_contact_phone}
+                                    />
                                 </div>
                             </div>
 
                             <div className="grid gap-1.5">
-                                <Label htmlFor="fitness_goals" className="text-xs">Primary Athletic Goals</Label>
+                                <Label
+                                    htmlFor="fitness_goals"
+                                    className="text-xs"
+                                >
+                                    Primary Athletic Goals
+                                </Label>
                                 <Input
                                     id="fitness_goals"
                                     value={data.fitness_goals}
-                                    onChange={(e) => setData('fitness_goals', e.target.value)}
+                                    onChange={(e) =>
+                                        setData('fitness_goals', e.target.value)
+                                    }
                                     className="rounded-[8px]"
                                     placeholder="e.g. Hypertrophy, 100kg bench press, sub-20min 5k"
                                 />
@@ -320,63 +406,98 @@ export default function Profile({ mustVerifyEmail, status, profileUser, memberPr
                             </div>
 
                             <div className="grid gap-1.5">
-                                <Label htmlFor="medical_conditions" className="text-xs">Medical Conditions & Safety Disclosures</Label>
+                                <Label
+                                    htmlFor="medical_conditions"
+                                    className="text-xs"
+                                >
+                                    Medical Conditions & Safety Disclosures
+                                </Label>
                                 <textarea
                                     id="medical_conditions"
                                     value={data.medical_conditions}
-                                    onChange={(e) => setData('medical_conditions', e.target.value)}
+                                    onChange={(e) =>
+                                        setData(
+                                            'medical_conditions',
+                                            e.target.value,
+                                        )
+                                    }
                                     rows={2}
-                                    className="p-3 rounded-[8px] bg-background border border-input text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-brand-red"
+                                    className="rounded-[8px] border border-input bg-background p-3 text-xs text-foreground focus:ring-1 focus:ring-brand-red focus:outline-none"
                                     placeholder="Disclose any cardiovascular conditions, asthma, or previous injuries..."
                                 />
-                                <InputError message={errors.medical_conditions} />
+                                <InputError
+                                    message={errors.medical_conditions}
+                                />
                             </div>
                         </div>
                     )}
 
                     {/* Trainer Specific Fields: Coaching Specialization & Bio */}
                     {isTrainer && (
-                        <div className="pt-4 border-t border-border space-y-4">
+                        <div className="space-y-4 border-t border-border pt-4">
                             <div className="flex items-center gap-2">
-                                <Award className="w-4 h-4 text-brand-red" />
-                                <span className="text-xs font-bold uppercase tracking-wider text-foreground">
+                                <Award className="h-4 w-4 text-brand-red" />
+                                <span className="text-xs font-bold tracking-wider text-foreground uppercase">
                                     Coaching Credentials & Public Bio
                                 </span>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                 <div className="grid gap-1.5">
-                                    <Label htmlFor="job_title" className="text-xs">Professional Title</Label>
+                                    <Label
+                                        htmlFor="job_title"
+                                        className="text-xs"
+                                    >
+                                        Professional Title
+                                    </Label>
                                     <Input
                                         id="job_title"
                                         value={data.job_title}
-                                        onChange={(e) => setData('job_title', e.target.value)}
+                                        onChange={(e) =>
+                                            setData('job_title', e.target.value)
+                                        }
                                         className="rounded-[8px]"
                                         placeholder="e.g. Senior Strength Coach"
                                     />
                                     <InputError message={errors.job_title} />
                                 </div>
                                 <div className="grid gap-1.5">
-                                    <Label htmlFor="specialization" className="text-xs">Specialization</Label>
+                                    <Label
+                                        htmlFor="specialization"
+                                        className="text-xs"
+                                    >
+                                        Specialization
+                                    </Label>
                                     <Input
                                         id="specialization"
                                         value={data.specialization}
-                                        onChange={(e) => setData('specialization', e.target.value)}
+                                        onChange={(e) =>
+                                            setData(
+                                                'specialization',
+                                                e.target.value,
+                                            )
+                                        }
                                         className="rounded-[8px]"
                                         placeholder="e.g. Powerlifting, Olympic Lifts"
                                     />
-                                    <InputError message={errors.specialization} />
+                                    <InputError
+                                        message={errors.specialization}
+                                    />
                                 </div>
                             </div>
 
                             <div className="grid gap-1.5">
-                                <Label htmlFor="bio" className="text-xs">Coaching Bio</Label>
+                                <Label htmlFor="bio" className="text-xs">
+                                    Coaching Bio
+                                </Label>
                                 <textarea
                                     id="bio"
                                     value={data.bio}
-                                    onChange={(e) => setData('bio', e.target.value)}
+                                    onChange={(e) =>
+                                        setData('bio', e.target.value)
+                                    }
                                     rows={3}
-                                    className="p-3 rounded-[8px] bg-background border border-input text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-brand-red"
+                                    className="rounded-[8px] border border-input bg-background p-3 text-xs text-foreground focus:ring-1 focus:ring-brand-red focus:outline-none"
                                     placeholder="Summary of coaching philosophy, certifications, and athlete experience..."
                                 />
                                 <InputError message={errors.bio} />
@@ -397,8 +518,9 @@ export default function Profile({ mustVerifyEmail, status, profileUser, memberPr
                         </SquircleButton>
 
                         {recentlySuccessful && (
-                            <span className="text-xs font-semibold text-emerald-400 flex items-center gap-1.5 animate-in fade-in">
-                                <CheckCircle2 className="w-4 h-4" /> Changes saved
+                            <span className="flex animate-in items-center gap-1.5 text-xs font-semibold text-emerald-400 fade-in">
+                                <CheckCircle2 className="h-4 w-4" /> Changes
+                                saved
                             </span>
                         )}
                     </div>
@@ -406,7 +528,7 @@ export default function Profile({ mustVerifyEmail, status, profileUser, memberPr
             </div>
 
             {/* Account Deletion */}
-            <div className="pt-6 border-t border-border">
+            <div className="border-t border-border pt-6">
                 <DeleteUser />
             </div>
         </>

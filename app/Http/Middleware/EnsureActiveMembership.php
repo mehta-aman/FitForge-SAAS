@@ -8,6 +8,10 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
 
+/**
+ * Enforces fail-closed facility membership, approval, and tenant lifecycle guards
+ * before allowing authenticated users into tenant-scoped web or API routes.
+ */
 class EnsureActiveMembership
 {
     public function __construct(protected TenantContext $tenantContext) {}
@@ -21,7 +25,7 @@ class EnsureActiveMembership
         $tenant = $this->tenantContext->getTenant();
 
         // 1. Bypass unauthenticated requests or requests without active tenant context
-        if (!$user || !$tenant) {
+        if (! $user || ! $tenant) {
             return $next($request);
         }
 
@@ -36,6 +40,8 @@ class EnsureActiveMembership
             $request->is('settings*') ||
             $request->is('api/check-in') ||
             $request->is('api/check-out') ||
+            $request->is('kiosk/scan/*') ||
+            $request->is('api/kiosk/*') ||
             $request->is('application-under-review*') ||
             $request->is('invitations/*') ||
             $request->is('api/invitations/*') ||
@@ -68,6 +74,7 @@ class EnsureActiveMembership
             if ($request->is('api/*') || $request->expectsJson()) {
                 return response()->json(['success' => false, 'message' => $message], 403);
             }
+
             return redirect()->route('profile.edit')->with('error', $message);
         }
 
@@ -132,12 +139,13 @@ class EnsureActiveMembership
 
             // Check if user has any other approved facilities to fallback to
             $available = $user->availableFacilities();
-            if (!empty($available)) {
+            if (! empty($available)) {
                 $fallback = $available[0];
                 if ((int) $fallback['id'] !== (int) $tenant->id) {
                     if ($request->hasSession()) {
                         $request->session()->put('active_gym_id', $fallback['id']);
                     }
+
                     return redirect()->route('dashboard')->with('error', $statusMessage);
                 }
             }
@@ -145,12 +153,12 @@ class EnsureActiveMembership
             return redirect()->route('profile.edit')->with('error', $statusMessage);
         }
 
-        // 6. Legacy fallback for single-facility users without pivot records
+        // 8. Legacy fallback for single-facility users without pivot records
         if ($user->gym_id === $tenant->id && ($user->status ?? 'active') === 'active') {
             return $next($request);
         }
 
-        // 7. Athletes / members without an approved gym can access the portal to explore & find gyms
+        // 9. Athletes / members without an approved gym can access the portal to explore & find gyms
         if ($user->role === 'member') {
             return $next($request);
         }
@@ -171,12 +179,13 @@ class EnsureActiveMembership
         }
 
         $available = $user->availableFacilities();
-        if (!empty($available)) {
+        if (! empty($available)) {
             $fallback = $available[0];
             if ((int) $fallback['id'] !== (int) $tenant->id) {
                 if ($request->hasSession()) {
                     $request->session()->put('active_gym_id', $fallback['id']);
                 }
+
                 return redirect()->route('dashboard')->with('error', $unauthorizedMessage);
             }
         }

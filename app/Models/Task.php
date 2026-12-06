@@ -9,11 +9,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Task extends Model
 {
-    use HasFactory, BelongsToTenant;
+    use BelongsToTenant, HasFactory;
 
     protected $fillable = [
         'gym_id',
         'user_id',
+        'habit_id',
         'title',
         'is_completed',
         'task_date',
@@ -32,5 +33,10 @@ class Task extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id');
+    }
+
+    public function habit(): BelongsTo
+    {
+        return $this->belongsTo(MemberHabit::class, 'habit_id');
     }
 }

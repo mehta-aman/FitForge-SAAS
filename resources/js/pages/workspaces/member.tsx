@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { usePage } from '@inertiajs/react';
 import { AthleteLayout } from '@/layouts/athlete-layout';
+import { CameraQrScannerModal } from '@/components/camera-qr-scanner-modal';
 import { useWorkspaceTab } from '@/hooks/use-workspace-tab';
 import {
     MemberOverview,
@@ -35,6 +36,7 @@ export default function MemberWorkspace() {
     });
 
     const [addMeasurementOpen, setAddMeasurementOpen] = useState(false);
+    const [qrScannerOpen, setQrScannerOpen] = useState(false);
 
     const handleNavigateTab = (tab: string) => {
         if (tab.includes('?')) {
@@ -53,26 +55,32 @@ export default function MemberWorkspace() {
     const gymName = currentGym?.name || liveDatabase?.gym?.name || 'FitForge Club';
     const gymSlug = currentGym?.slug || liveDatabase?.gym?.slug;
     const passStatus = liveDatabase?.memberPass?.status || 'active';
+    const memberCode = liveDatabase?.memberPass?.memberCode;
+    const qrToken = liveDatabase?.memberPass?.qrToken;
+    const gymQrToken = currentGym?.qr_token || liveDatabase?.gym?.qr_token;
 
     return (
-        <AthleteLayout
-            title={gymName}
-            gymName={gymName}
-            gymSlug={gymSlug}
-            user={auth?.user}
-            activeTab={activeTab}
-            onSelectTab={(tabId) => setActiveTab(tabId)}
-            passStatus={passStatus}
-        >
-            {/* TAB CONTENT */}
-            {activeTab === 'overview' && (
-                <MemberOverview
-                    liveDatabase={liveDatabase}
-                    auth={auth}
-                    onNavigateTab={handleNavigateTab}
-                    onOpenAddMeasurement={() => setAddMeasurementOpen(true)}
-                />
-            )}
+        <>
+            <AthleteLayout
+                title={gymName}
+                gymName={gymName}
+                gymSlug={gymSlug}
+                user={auth?.user}
+                activeTab={activeTab}
+                onSelectTab={(tabId) => setActiveTab(tabId)}
+                passStatus={passStatus}
+                onOpenQrPass={() => setQrScannerOpen(true)}
+            >
+                {/* TAB CONTENT */}
+                {activeTab === 'overview' && (
+                    <MemberOverview
+                        liveDatabase={liveDatabase}
+                        auth={auth}
+                        onNavigateTab={handleNavigateTab}
+                        onOpenAddMeasurement={() => setAddMeasurementOpen(true)}
+                        onOpenQrScanner={() => setQrScannerOpen(true)}
+                    />
+                )}
 
             {activeTab === 'mygym' && (
                 <MemberMyGym
@@ -129,7 +137,16 @@ export default function MemberWorkspace() {
                     onNavigateTab={handleNavigateTab}
                 />
             )}
-        </AthleteLayout>
+            </AthleteLayout>
+
+            <CameraQrScannerModal
+                isOpen={qrScannerOpen}
+                onClose={() => setQrScannerOpen(false)}
+                memberCode={memberCode}
+                qrToken={qrToken}
+                gymQrToken={gymQrToken}
+            />
+        </>
     );
 }
 

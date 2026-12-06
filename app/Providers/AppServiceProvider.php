@@ -2,11 +2,77 @@
 
 namespace App\Providers;
 
+use App\Models\Attendance;
+use App\Models\Booking;
+use App\Models\EmployeeProfile;
 use App\Models\FacilityInvitation;
+use App\Models\LostAndFound;
+use App\Models\Measurement;
+use App\Models\MemberProfile;
+use App\Models\Package;
+use App\Models\SaasInvoice;
+use App\Models\SaasPayment;
+use App\Models\SaasPlan;
+use App\Models\SaasSubscription;
+use App\Models\SupportTicket;
+use App\Models\Task;
+use App\Models\TrainerMemberAssignment;
 use App\Models\User;
+use App\Models\Workout;
+use App\Modules\Attendance\Contracts\AttendanceServiceInterface;
+use App\Modules\Attendance\Policies\AttendancePolicy;
+use App\Modules\Attendance\Services\AttendanceService;
+use App\Modules\Biometrics\Contracts\BiometricsServiceInterface;
+use App\Modules\Biometrics\Policies\BiometricsPolicy;
+use App\Modules\Biometrics\Services\BiometricsService;
+use App\Modules\Coaching\Contracts\CoachingServiceInterface;
+use App\Modules\Coaching\Policies\CoachingPolicy;
+use App\Modules\Coaching\Services\CoachingService;
+use App\Modules\Finance\Contracts\PaymentServiceInterface;
+use App\Modules\Finance\Contracts\ReceiptNumberGeneratorInterface;
+use App\Modules\Finance\Contracts\ReceiptServiceInterface;
+use App\Modules\Finance\Services\FinancialService;
+use App\Modules\Finance\Services\ReceiptNumberGenerator;
+use App\Modules\Finance\Services\ReceiptService;
+use App\Modules\Fitness\Contracts\FitnessServiceInterface;
+use App\Modules\Fitness\Policies\FitnessPolicy;
+use App\Modules\Fitness\Services\FitnessService;
+use App\Modules\Governance\Contracts\AuditServiceInterface;
+use App\Modules\Governance\Contracts\SupportSessionGovernanceInterface;
+use App\Modules\Governance\Services\AuditService;
+use App\Modules\Governance\Services\SupportSessionGovernanceService;
+use App\Modules\Member\Contracts\MemberServiceInterface;
+use App\Modules\Member\Policies\MemberPolicy;
+use App\Modules\Member\Services\MemberService;
+use App\Modules\Membership\Contracts\MembershipLifecycleServiceInterface;
+use App\Modules\Membership\Contracts\PackageServiceInterface;
+use App\Modules\Membership\Policies\MembershipPolicy;
+use App\Modules\Membership\Services\MembershipLifecycleService;
+use App\Modules\Membership\Services\PackageService;
+use App\Modules\Operations\Contracts\OperationsServiceInterface;
+use App\Modules\Operations\Policies\OperationsPolicy;
+use App\Modules\Operations\Services\OperationsService;
+use App\Modules\PlatformServices\Contracts\SupportTicketServiceInterface;
+use App\Modules\PlatformServices\Policies\SupportTicketPolicy;
+use App\Modules\PlatformServices\Services\SupportTicketService;
+use App\Modules\SaasBilling\Contracts\SaasBillingServiceInterface;
+use App\Modules\SaasBilling\Contracts\SaasSubscriptionLifecycleInterface;
+use App\Modules\SaasBilling\Policies\SaasBillingPolicy;
+use App\Modules\SaasBilling\Services\SaasBillingService;
+use App\Modules\SaasBilling\Services\SaasSubscriptionLifecycleService;
+use App\Modules\Staff\Contracts\StaffServiceInterface;
+use App\Modules\Staff\Policies\StaffPolicy;
+use App\Modules\Staff\Services\StaffService;
+use App\Modules\Tenant\Contracts\GymConfigurationServiceInterface;
+use App\Modules\Tenant\Contracts\TenantContextInterface;
+use App\Modules\Tenant\Services\GymConfigurationService;
 use App\Policies\FacilityInvitationPolicy;
+use App\Services\LoginGreetingService;
+use App\Services\PlatformAuditService;
 use App\Services\TenantContext;
 use Carbon\CarbonImmutable;
+use Illuminate\Auth\Events\Login;
+use Illuminate\Auth\Events\Registered;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Queue\Events\JobExceptionOccurred;
@@ -14,10 +80,12 @@ use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
@@ -30,103 +98,103 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        $this->app->singleton(\App\Services\TenantContext::class, function () {
-            return new \App\Services\TenantContext();
+        $this->app->singleton(TenantContext::class, function () {
+            return new TenantContext;
         });
 
         $this->app->bind(
-            \App\Modules\Tenant\Contracts\TenantContextInterface::class,
-            \App\Services\TenantContext::class
+            TenantContextInterface::class,
+            TenantContext::class
         );
 
         $this->app->singleton(
-            \App\Modules\Finance\Contracts\ReceiptNumberGeneratorInterface::class,
-            \App\Modules\Finance\Services\ReceiptNumberGenerator::class
+            ReceiptNumberGeneratorInterface::class,
+            ReceiptNumberGenerator::class
         );
 
         $this->app->bind(
-            \App\Modules\Finance\Contracts\PaymentServiceInterface::class,
-            \App\Modules\Finance\Services\FinancialService::class
+            PaymentServiceInterface::class,
+            FinancialService::class
         );
 
         $this->app->bind(
-            \App\Modules\Finance\Contracts\ReceiptServiceInterface::class,
-            \App\Modules\Finance\Services\ReceiptService::class
+            ReceiptServiceInterface::class,
+            ReceiptService::class
         );
 
         $this->app->bind(
-            \App\Modules\Membership\Contracts\MembershipLifecycleServiceInterface::class,
-            \App\Modules\Membership\Services\MembershipLifecycleService::class
+            MembershipLifecycleServiceInterface::class,
+            MembershipLifecycleService::class
         );
 
         $this->app->bind(
-            \App\Modules\Governance\Contracts\AuditServiceInterface::class,
-            \App\Modules\Governance\Services\AuditService::class
+            AuditServiceInterface::class,
+            AuditService::class
         );
 
         $this->app->singleton(
-            \App\Modules\Governance\Contracts\SupportSessionGovernanceInterface::class,
-            \App\Modules\Governance\Services\SupportSessionGovernanceService::class
+            SupportSessionGovernanceInterface::class,
+            SupportSessionGovernanceService::class
         );
 
         $this->app->bind(
-            \App\Modules\PlatformServices\Contracts\SupportTicketServiceInterface::class,
-            \App\Modules\PlatformServices\Services\SupportTicketService::class
+            SupportTicketServiceInterface::class,
+            SupportTicketService::class
         );
 
         $this->app->singleton(
-            \App\Modules\SaasBilling\Contracts\SaasSubscriptionLifecycleInterface::class,
-            \App\Modules\SaasBilling\Services\SaasSubscriptionLifecycleService::class
+            SaasSubscriptionLifecycleInterface::class,
+            SaasSubscriptionLifecycleService::class
         );
 
         $this->app->bind(
-            \App\Modules\SaasBilling\Contracts\SaasBillingServiceInterface::class,
-            \App\Modules\SaasBilling\Services\SaasBillingService::class
+            SaasBillingServiceInterface::class,
+            SaasBillingService::class
         );
 
         $this->app->bind(
-            \App\Modules\Member\Contracts\MemberServiceInterface::class,
-            \App\Modules\Member\Services\MemberService::class
+            MemberServiceInterface::class,
+            MemberService::class
         );
 
         $this->app->bind(
-            \App\Modules\Staff\Contracts\StaffServiceInterface::class,
-            \App\Modules\Staff\Services\StaffService::class
+            StaffServiceInterface::class,
+            StaffService::class
         );
 
         $this->app->bind(
-            \App\Modules\Membership\Contracts\PackageServiceInterface::class,
-            \App\Modules\Membership\Services\PackageService::class
+            PackageServiceInterface::class,
+            PackageService::class
         );
 
         $this->app->bind(
-            \App\Modules\Operations\Contracts\OperationsServiceInterface::class,
-            \App\Modules\Operations\Services\OperationsService::class
+            OperationsServiceInterface::class,
+            OperationsService::class
         );
 
         $this->app->bind(
-            \App\Modules\Fitness\Contracts\FitnessServiceInterface::class,
-            \App\Modules\Fitness\Services\FitnessService::class
+            FitnessServiceInterface::class,
+            FitnessService::class
         );
 
         $this->app->bind(
-            \App\Modules\Biometrics\Contracts\BiometricsServiceInterface::class,
-            \App\Modules\Biometrics\Services\BiometricsService::class
+            BiometricsServiceInterface::class,
+            BiometricsService::class
         );
 
         $this->app->bind(
-            \App\Modules\Attendance\Contracts\AttendanceServiceInterface::class,
-            \App\Modules\Attendance\Services\AttendanceService::class
+            AttendanceServiceInterface::class,
+            AttendanceService::class
         );
 
         $this->app->bind(
-            \App\Modules\Coaching\Contracts\CoachingServiceInterface::class,
-            \App\Modules\Coaching\Services\CoachingService::class
+            CoachingServiceInterface::class,
+            CoachingService::class
         );
 
         $this->app->bind(
-            \App\Modules\Tenant\Contracts\GymConfigurationServiceInterface::class,
-            \App\Modules\Tenant\Services\GymConfigurationService::class
+            GymConfigurationServiceInterface::class,
+            GymConfigurationService::class
         );
     }
 
@@ -144,6 +212,25 @@ class AppServiceProvider extends ServiceProvider
         $this->configureTenantLifecycle();
         $this->configureAuthorization();
         $this->configureRateLimiting();
+        $this->configureLoginGreetings();
+    }
+
+    /**
+     * Queue first-time motivational onboarding and subsequent daily briefings on sign-in.
+     */
+    protected function configureLoginGreetings(): void
+    {
+        Event::listen(Registered::class, function (Registered $event): void {
+            if ($event->user instanceof User) {
+                app(LoginGreetingService::class)->recordSignInAndQueueGreeting($event->user, true);
+            }
+        });
+
+        Event::listen(Login::class, function (Login $event): void {
+            if ($event->user instanceof User) {
+                app(LoginGreetingService::class)->recordSignInAndQueueGreeting($event->user, false);
+            }
+        });
     }
 
     /**
@@ -152,29 +239,29 @@ class AppServiceProvider extends ServiceProvider
     protected function configureAuthorization(): void
     {
         Gate::policy(FacilityInvitation::class, FacilityInvitationPolicy::class);
-        Gate::policy(\App\Models\SaasSubscription::class, \App\Modules\SaasBilling\Policies\SaasBillingPolicy::class);
-        Gate::policy(\App\Models\SaasInvoice::class, \App\Modules\SaasBilling\Policies\SaasBillingPolicy::class);
-        Gate::policy(\App\Models\SaasPayment::class, \App\Modules\SaasBilling\Policies\SaasBillingPolicy::class);
-        Gate::policy(\App\Models\SaasPlan::class, \App\Modules\SaasBilling\Policies\SaasBillingPolicy::class);
-        Gate::policy(\App\Models\SupportTicket::class, \App\Modules\PlatformServices\Policies\SupportTicketPolicy::class);
-        Gate::policy(\App\Models\MemberProfile::class, \App\Modules\Member\Policies\MemberPolicy::class);
-        Gate::policy(\App\Models\EmployeeProfile::class, \App\Modules\Staff\Policies\StaffPolicy::class);
-        Gate::policy(\App\Models\Package::class, \App\Modules\Membership\Policies\MembershipPolicy::class);
-        Gate::policy(\App\Models\Booking::class, \App\Modules\Membership\Policies\MembershipPolicy::class);
-        Gate::policy(\App\Models\Task::class, \App\Modules\Operations\Policies\OperationsPolicy::class);
-        Gate::policy(\App\Models\LostAndFound::class, \App\Modules\Operations\Policies\OperationsPolicy::class);
-        Gate::policy(\App\Models\Workout::class, \App\Modules\Fitness\Policies\FitnessPolicy::class);
-        Gate::policy(\App\Models\Measurement::class, \App\Modules\Biometrics\Policies\BiometricsPolicy::class);
-        Gate::policy(\App\Models\Attendance::class, \App\Modules\Attendance\Policies\AttendancePolicy::class);
-        Gate::policy(\App\Models\TrainerMemberAssignment::class, \App\Modules\Coaching\Policies\CoachingPolicy::class);
+        Gate::policy(SaasSubscription::class, SaasBillingPolicy::class);
+        Gate::policy(SaasInvoice::class, SaasBillingPolicy::class);
+        Gate::policy(SaasPayment::class, SaasBillingPolicy::class);
+        Gate::policy(SaasPlan::class, SaasBillingPolicy::class);
+        Gate::policy(SupportTicket::class, SupportTicketPolicy::class);
+        Gate::policy(MemberProfile::class, MemberPolicy::class);
+        Gate::policy(EmployeeProfile::class, StaffPolicy::class);
+        Gate::policy(Package::class, MembershipPolicy::class);
+        Gate::policy(Booking::class, MembershipPolicy::class);
+        Gate::policy(Task::class, OperationsPolicy::class);
+        Gate::policy(LostAndFound::class, OperationsPolicy::class);
+        Gate::policy(Workout::class, FitnessPolicy::class);
+        Gate::policy(Measurement::class, BiometricsPolicy::class);
+        Gate::policy(Attendance::class, AttendancePolicy::class);
+        Gate::policy(TrainerMemberAssignment::class, CoachingPolicy::class);
 
         Gate::define('super_admin.impersonate', function (User $user) {
-            if (!$user->isSuperAdmin()) {
+            if (! $user->isSuperAdmin()) {
                 return false;
             }
 
             try {
-                if (!\Illuminate\Support\Facades\Schema::hasTable('permissions') || !\Illuminate\Support\Facades\Schema::hasTable('model_has_permissions')) {
+                if (! Schema::hasTable('permissions') || ! Schema::hasTable('model_has_permissions')) {
                     return false;
                 }
             } catch (\Throwable $e) {
@@ -233,13 +320,13 @@ class AppServiceProvider extends ServiceProvider
             $email = strtolower(trim((string) $request->email));
             $user = User::where('email', $email)->first();
 
-            if (!$user || !Hash::check($request->password, $user->password)) {
+            if (! $user || ! Hash::check($request->password, $user->password)) {
                 return null;
             }
 
             // GAP-07: Account-status enforcement (fail-closed for suspended/banned/unapproved accounts)
             if (($user->status ?? 'active') !== 'active' || ($user->approval_status ?? 'approved') !== 'approved') {
-                \App\Services\PlatformAuditService::log(
+                PlatformAuditService::log(
                     action: 'auth.login_denied',
                     gymId: $user->gym_id,
                     entity: $user,

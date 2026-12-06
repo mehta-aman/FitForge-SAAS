@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Head } from '@inertiajs/react';
+import { LoginGreetingModal } from '@/components/onboarding/login-greeting-modal';
 import { SuperAdminSidebar } from './super-admin-sidebar';
 import { SuperAdminHeader } from './super-admin-header';
 import { MobileBottomNav } from '@/components/mobile-bottom-nav';
@@ -22,13 +23,13 @@ export function SuperAdminLayout({
     const [mobileOpen, setMobileOpen] = useState(false);
 
     return (
-        <div className="min-h-screen bg-background text-foreground flex flex-col font-sans selection:bg-brand-red selection:text-white">
+        <div className="flex min-h-screen flex-col bg-background font-sans text-foreground selection:bg-brand-red selection:text-white">
             <Head title={`${title} | FitForge Platform Console`} />
 
             {/* Mobile Drawer Backdrop Overlay */}
             {mobileOpen && (
                 <div
-                    className="fixed inset-0 bg-black/60 backdrop-blur-xs z-30 lg:hidden transition-opacity"
+                    className="fixed inset-0 z-30 bg-black/60 backdrop-blur-xs transition-opacity lg:hidden"
                     onClick={() => setMobileOpen(false)}
                     aria-hidden="true"
                 />
@@ -45,10 +46,10 @@ export function SuperAdminLayout({
             {/* Main Content Viewport Shell */}
             <div
                 className={cn(
-                    'flex-1 flex flex-col transition-all duration-300 ease-in-out min-w-0',
+                    'flex min-w-0 flex-1 flex-col transition-all duration-300 ease-in-out',
                     // On mobile/tablet (< lg), start at pl-0. On desktop (lg+), offset by fixed sidebar width
                     'pl-0',
-                    collapsed ? 'lg:pl-20' : 'lg:pl-72'
+                    collapsed ? 'lg:pl-20' : 'lg:pl-72',
                 )}
             >
                 <SuperAdminHeader
@@ -59,7 +60,8 @@ export function SuperAdminLayout({
                 />
 
                 {/* Primary Content Container: Begins immediately after sidebar without asymmetrical centering gutter */}
-                <main className="flex-1 w-full max-w-[1720px] px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6 sm:space-y-8 pb-20 lg:pb-8">
+                <main className="w-full max-w-[1720px] flex-1 space-y-6 px-4 py-6 pb-20 sm:space-y-8 sm:px-6 sm:py-8 lg:px-8 lg:pb-8">
+                    <LoginGreetingModal />
                     {children}
                 </main>
             </div>

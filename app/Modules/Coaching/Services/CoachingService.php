@@ -8,6 +8,7 @@ use App\Models\Streak;
 use App\Models\TrainerMemberAssignment;
 use App\Models\User;
 use App\Modules\Biometrics\Contracts\BiometricsServiceInterface;
+use App\Modules\Biometrics\Services\FitnessMetricsService;
 use App\Modules\Coaching\Contracts\CoachingServiceInterface;
 use App\Modules\Coaching\Exceptions\CoachingDomainException;
 use App\Modules\Coaching\Exceptions\UnauthorizedCoachingAccessException;
@@ -113,14 +114,14 @@ class CoachingService implements CoachingServiceInterface
         $resolvedGymId = $this->resolveGymId($gymId, $actor);
 
         // 1. Authorization check
-        if (!$this->policy->manageAssignments($actor, $resolvedGymId)) {
+        if (! $this->policy->manageAssignments($actor, $resolvedGymId)) {
             throw new UnauthorizedCoachingAccessException('Unauthorized: Only facility owners and managers can assign trainers.');
         }
 
         // 2. Self-assignment prevention
-        if ((int) $actor->id === (int) $trainer->id && !$actor->isSuperAdmin()) {
+        if ((int) $actor->id === (int) $trainer->id && ! $actor->isSuperAdmin()) {
             $gym = Gym::find($resolvedGymId);
-            if (!$gym || (int) $gym->owner_id !== (int) $actor->id) {
+            if (! $gym || (int) $gym->owner_id !== (int) $actor->id) {
                 $actorMembership = DB::table('gym_user')->where('gym_id', $resolvedGymId)->where('user_id', $actor->id)->first();
                 $actorRole = $actorMembership?->role ?? $actor->role;
                 if (in_array($actorRole, ['trainer', 'coach', 'fitness_coach'], true)) {
@@ -130,12 +131,12 @@ class CoachingService implements CoachingServiceInterface
         }
 
         // 3. Verify member belongs to facility (Cross-gym member rejection)
-        if (!$this->userBelongsToGym($member, $resolvedGymId)) {
+        if (! $this->userBelongsToGym($member, $resolvedGymId)) {
             throw new UnauthorizedCoachingAccessException('Access denied: Target member does not belong to this facility.');
         }
 
         // 4. Verify trainer belongs to facility (Cross-gym trainer rejection)
-        if (!$this->userBelongsToGym($trainer, $resolvedGymId)) {
+        if (! $this->userBelongsToGym($trainer, $resolvedGymId)) {
             throw new UnauthorizedCoachingAccessException('Access denied: Target trainer does not belong to this facility.');
         }
 
@@ -174,7 +175,7 @@ class CoachingService implements CoachingServiceInterface
     {
         $resolvedGymId = $this->resolveGymId($gymId, $actor);
 
-        if (!$this->policy->manageAssignments($actor, $resolvedGymId)) {
+        if (! $this->policy->manageAssignments($actor, $resolvedGymId)) {
             throw new UnauthorizedCoachingAccessException('Unauthorized: Only facility owners and managers can remove trainer assignments.');
         }
 
@@ -200,7 +201,7 @@ class CoachingService implements CoachingServiceInterface
     {
         $resolvedGymId = $this->resolveGymId($gymId, $actor);
 
-        if (!$this->canAccessCoaching($actor, $member, $resolvedGymId)) {
+        if (! $this->canAccessCoaching($actor, $member, $resolvedGymId)) {
             throw new UnauthorizedCoachingAccessException('Access denied: You are not authorized to view coaching records for this athlete.');
         }
 
@@ -244,7 +245,7 @@ class CoachingService implements CoachingServiceInterface
         $resolvedGymId = $this->resolveGymId($gymId, $actor);
 
         // 1. Strict Authorization check
-        if (!$this->policy->accessAiCoaching($actor, $member, $resolvedGymId)) {
+        if (! $this->policy->accessAiCoaching($actor, $member, $resolvedGymId)) {
             throw new UnauthorizedCoachingAccessException('Access denied: You are not authorized to request AI coaching context for this member.');
         }
 
@@ -253,19 +254,26 @@ class CoachingService implements CoachingServiceInterface
         $safeAthleteData = [
             'id' => $member->id,
             'name' => $member->name,
-            'member_code' => $profile?->member_code ?? ('FF-' . str_pad((string) $member->id, 5, '0', STR_PAD_LEFT)),
+            'member_code' => $profile?->member_code ?? ('FF-'.str_pad((string) $member->id, 5, '0', STR_PAD_LEFT)),
             'fitness_goal' => $profile?->fitness_goals ?? 'General Fitness & Health',
             'experience_level' => $profile?->experience_level ?? 'Intermediate',
         ];
 
         // 3. Biometric indicators (via BiometricsServiceInterface)
         $latestMeasurement = $this->biometricsService->getLatestMeasurement($actor, $member, $resolvedGymId);
-        $weightKg = (float) ($latestMeasurement?->weight_kg ?? 75.0);
-        $heightCm = (float) ($latestMeasurement?->height_cm ?? 175.0);
+        $metricsHelper = app(FitnessMetricsService::class);
+        $weightKg = (float) ($latestMeasurement?->weight_kg ?? $metricsHelper->parseNumericMeasurement($profile?->weight, 'kg') ?? 75.0);
+        $heightCm = (float) ($latestMeasurement?->height_cm ?? $metricsHelper->parseNumericMeasurement($profile?->height, 'cm') ?? 175.0);
+        $age = $metricsHelper->resolveAgeFromBirthdate($profile?->date_of_birth?->format('Y-m-d') ?? ($member->birthdate ? (string) $member->birthdate : null), 28);
+        $gender = $profile?->gender ?? ($member->gender ? strtolower((string) $member->gender) : 'male');
+        $activityLevel = $profile?->activity_level ?? 'moderate';
+        $goal = $profile?->fitness_goals ?? 'muscle_gain';
+
         $bmiInfo = $this->biometricsService->calculateBmi($weightKg, $heightCm);
-        $bmr = $this->biometricsService->calculateBmr($weightKg, $heightCm, 28, 'male');
-        $tdee = $this->biometricsService->calculateTdee($bmr, 'moderate');
-        $macros = $this->biometricsService->calculateMacros($tdee, $weightKg, 'muscle_gain');
+        $bmr = $this->biometricsService->calculateBmr($weightKg, $heightCm, $age, $gender);
+        $tdee = $this->biometricsService->calculateTdee($bmr, $activityLevel);
+        $targetCalories = $metricsHelper->calculateGoalCalories($tdee, $goal);
+        $macros = $this->biometricsService->calculateMacros($targetCalories, $weightKg, $goal);
 
         $biometricsContext = [
             'weight_kg' => $weightKg,

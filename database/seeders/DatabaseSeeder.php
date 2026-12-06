@@ -17,6 +17,7 @@ use App\Models\RefundRequest;
 use App\Models\User;
 use App\Models\Workout;
 use App\Models\WorkoutExercise;
+use App\Services\TenantContext;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -32,7 +33,7 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        app(\App\Services\TenantContext::class)->runWithoutTenant(function () {
+        app(TenantContext::class)->runWithoutTenant(function () {
             $this->seedDatabase();
         });
     }
@@ -494,12 +495,102 @@ class DatabaseSeeder extends Seeder
         );
 
         // 16. Seed Exercises & Workouts (Codebase B integration)
-        $ex1 = Exercise::firstOrCreate(['name' => 'Barbell Bench Press', 'muscle_group' => 'Chest', 'equipment' => 'Barbell']);
-        $ex2 = Exercise::firstOrCreate(['name' => 'Incline Dumbbell Press', 'muscle_group' => 'Chest', 'equipment' => 'Dumbbells']);
-        $ex3 = Exercise::firstOrCreate(['name' => 'Tricep Rope Pushdown', 'muscle_group' => 'Triceps', 'equipment' => 'Cable']);
-        $ex4 = Exercise::firstOrCreate(['name' => 'Barbell Back Squat', 'muscle_group' => 'Quads', 'equipment' => 'Barbell']);
-        $ex5 = Exercise::firstOrCreate(['name' => 'Romanian Deadlift', 'muscle_group' => 'Hamstrings', 'equipment' => 'Barbell']);
-        $ex6 = Exercise::firstOrCreate(['name' => 'Overhead Shoulder Press', 'muscle_group' => 'Shoulders', 'equipment' => 'Barbell']);
+        $ex1 = Exercise::updateOrCreate(
+            ['name' => 'Barbell Bench Press'],
+            [
+                'muscle_group' => 'Chest',
+                'secondary_muscles' => ['Shoulders', 'Triceps'],
+                'category' => 'Strength (Compound)',
+                'equipment' => 'Barbell',
+                'difficulty_level' => 'intermediate',
+                'movement_pattern' => 'Horizontal Push',
+                'instructions' => 'Lie flat with your feet planted firmly and shoulder blades pinched together onto the bench. Lower the barbell under control to your mid-sternum, pause briefly, and press powerfully to lockout. Recommended: 4 sets of 6–8 reps.',
+                'safety_notes' => 'Keep wrists stacked directly over elbows and maintain slight scapular retraction throughout.',
+                'thumbnail_url' => '/images/exercises/fedb/Barbell_Bench_Press_-_Medium_Grip/0.jpg',
+                'is_published' => true,
+                'status' => 'published',
+            ]
+        );
+        $ex2 = Exercise::updateOrCreate(
+            ['name' => 'Incline Dumbbell Press'],
+            [
+                'muscle_group' => 'Chest',
+                'secondary_muscles' => ['Shoulders', 'Triceps'],
+                'category' => 'Strength (Compound)',
+                'equipment' => 'Dumbbell',
+                'difficulty_level' => 'intermediate',
+                'movement_pattern' => 'Horizontal Push',
+                'instructions' => 'Set an adjustable bench to a 30-degree incline and press dumbbells upward over your upper chest. Lower the weights smoothly until your elbows are slightly below shoulder level for a deep upper-pec stretch, then drive back up together. Recommended: 3 sets of 8–10 reps.',
+                'safety_notes' => 'Avoid flaring elbows past 45 degrees and keep your upper back pinned to the pad.',
+                'thumbnail_url' => '/images/exercises/fedb/Incline_Dumbbell_Press/0.jpg',
+                'is_published' => true,
+                'status' => 'published',
+            ]
+        );
+        $ex3 = Exercise::updateOrCreate(
+            ['name' => 'Tricep Rope Pushdown'],
+            [
+                'muscle_group' => 'Triceps',
+                'secondary_muscles' => ['Shoulders'],
+                'category' => 'Strength (Isolation)',
+                'equipment' => 'Cable & Pulley',
+                'difficulty_level' => 'beginner',
+                'movement_pattern' => 'Elbow Extension',
+                'instructions' => 'Stand tall facing a high cable pulley with elbows pinned close to your ribcage. Push the rope downward and subtly split the ends apart at the bottom for a strong tricep contraction, then return under control without letting elbows drift forward. Recommended: 3 sets of 12–15 reps.',
+                'safety_notes' => 'Keep your torso steady without leaning your bodyweight onto the rope.',
+                'thumbnail_url' => '/images/exercises/fedb/Triceps_Pushdown_-_Rope_Attachment/0.jpg',
+                'is_published' => true,
+                'status' => 'published',
+            ]
+        );
+        $ex4 = Exercise::updateOrCreate(
+            ['name' => 'Barbell Back Squat'],
+            [
+                'muscle_group' => 'Quads',
+                'secondary_muscles' => ['Glutes', 'Abs & Core'],
+                'category' => 'Powerlifting & Olympic',
+                'equipment' => 'Barbell',
+                'difficulty_level' => 'intermediate',
+                'movement_pattern' => 'Squat',
+                'instructions' => 'Rest the barbell across your upper traps, brace your core deeply, and sit down and back between your knees until your hip crease passes parallel. Drive cleanly through your full mid-foot to stand tall without caving your knees inward. Recommended: 4 sets of 6–8 reps.',
+                'safety_notes' => 'Always set safety pins in the rack and keep your chest proud with neutral lumbar posture.',
+                'thumbnail_url' => '/images/exercises/fedb/Barbell_Full_Squat/0.jpg',
+                'is_published' => true,
+                'status' => 'published',
+            ]
+        );
+        $ex5 = Exercise::updateOrCreate(
+            ['name' => 'Romanian Deadlift'],
+            [
+                'muscle_group' => 'Hamstrings',
+                'secondary_muscles' => ['Glutes', 'Back'],
+                'category' => 'Strength (Compound)',
+                'equipment' => 'Barbell',
+                'difficulty_level' => 'intermediate',
+                'movement_pattern' => 'Hip Hinge',
+                'instructions' => 'Hold the barbell at hip height with soft knees and lats engaged. Push your hips straight backward while keeping the bar gliding close to your thighs until you feel a strong hamstring stretch below the knees, then snap hips forward to stand tall. Recommended: 4 sets of 8–10 reps.',
+                'safety_notes' => 'Stop the hinge as soon as your hips stop traveling backward so your lower back stays flat.',
+                'thumbnail_url' => '/images/exercises/fedb/Romanian_Deadlift/0.jpg',
+                'is_published' => true,
+                'status' => 'published',
+            ]
+        );
+        $ex6 = Exercise::updateOrCreate(
+            ['name' => 'Overhead Shoulder Press'],
+            [
+                'muscle_group' => 'Shoulders',
+                'secondary_muscles' => ['Triceps', 'Abs & Core'],
+                'category' => 'Strength (Compound)',
+                'equipment' => 'Barbell',
+                'difficulty_level' => 'intermediate',
+                'movement_pattern' => 'Vertical Push',
+                'instructions' => 'Grip the barbell just outside shoulder width resting on your front delts, squeeze your glutes and abs, and press the bar straight overhead as your head clears slightly back and forward at lockout. Lower smoothly back to your collarbones with stacked wrists. Recommended: 4 sets of 6–8 reps.',
+                'safety_notes' => 'Keep your ribcage stacked over your pelvis rather than arching your lower back.',
+                'thumbnail_url' => '/images/exercises/fedb/Standing_Military_Press/0.jpg',
+                'is_published' => true,
+                'status' => 'published',
+            ]
+        );
 
         $workout = Workout::firstOrCreate(
             ['gym_id' => $gym->id, 'name' => 'Push Strength & Hypertrophy A'],

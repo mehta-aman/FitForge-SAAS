@@ -5,23 +5,22 @@ import { PageHeader } from '@/components/ui/page-header';
 import {
     Dumbbell,
     Search,
-    Filter,
     X,
     ExternalLink,
-    ChevronDown,
     ChevronLeft,
     ChevronRight,
     ChevronsLeft,
     ChevronsRight,
     Activity,
-    Layers,
     AlertTriangle,
     Info,
-    Sparkles,
-    CheckCircle2,
     Play,
+    Sparkles,
+    Target,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { parseExerciseInstructions } from '@/lib/exercise-visuals';
+import { ExerciseVisualStage } from '@/components/exercise-library/exercise-visual-stage';
 
 export interface ExerciseRecord {
     id: number;
@@ -41,7 +40,7 @@ export interface ExerciseRecord {
     safety_notes?: string;
     video_url?: string;
     videoUrl?: string;
-    thumbnail_url?: string;
+    thumbnail_url?: string | null;
     status?: string;
     is_published?: boolean;
 }
@@ -58,18 +57,23 @@ const MUSCLE_FILTER_OPTIONS = [
     { label: 'All', value: 'all' },
     { label: 'Chest', value: 'chest' },
     { label: 'Back', value: 'back' },
-    { label: 'Legs', value: 'legs' },
     { label: 'Shoulders', value: 'shoulders' },
     { label: 'Biceps', value: 'biceps' },
     { label: 'Triceps', value: 'triceps' },
+    { label: 'Forearms', value: 'forearms' },
+    { label: 'Quads', value: 'quads' },
+    { label: 'Hamstrings', value: 'hamstrings' },
+    { label: 'Glutes', value: 'glutes' },
+    { label: 'Calves', value: 'calves' },
     { label: 'Abs & Core', value: 'core' },
-    { label: 'Functional & Mobility', value: 'functional' },
-    { label: 'Cardio', value: 'cardio' },
+    { label: 'Full Body', value: 'full body' },
+    { label: 'Cardio & Conditioning', value: 'cardio' },
+    { label: 'Mobility & Flexibility', value: 'mobility' },
+    { label: 'Pilates & Yoga', value: 'pilates-yoga' },
 ];
 
 export function ExerciseLibraryHub({
     exercises = [],
-    roleTitle,
     eyebrow = 'EXERCISE REPOSITORY',
     title = 'Exercise Library',
     subtitle = 'Comprehensive standardized movement catalog with kinematic cues, target muscles, and equipment specifications.',
@@ -81,7 +85,8 @@ export function ExerciseLibraryHub({
     const [selectedDifficulty, setSelectedDifficulty] = useState('all');
     const [cardsPerPage, setCardsPerPage] = useState<number | 'all'>(9);
     const [currentPage, setCurrentPage] = useState<number>(1);
-    const [selectedExercise, setSelectedExercise] = useState<ExerciseRecord | null>(null);
+    const [selectedExercise, setSelectedExercise] =
+        useState<ExerciseRecord | null>(null);
 
     const gridTopRef = useRef<HTMLDivElement | null>(null);
 
@@ -110,7 +115,14 @@ export function ExerciseLibraryHub({
     // Reset pagination to first page when filters or page size change
     useEffect(() => {
         setCurrentPage(1);
-    }, [search, selectedMuscle, selectedEquipment, selectedCategory, selectedDifficulty, cardsPerPage]);
+    }, [
+        search,
+        selectedMuscle,
+        selectedEquipment,
+        selectedCategory,
+        selectedDifficulty,
+        cardsPerPage,
+    ]);
 
     // High-performance filter pipeline
     const filteredExercises = useMemo(() => {
@@ -126,26 +138,60 @@ export function ExerciseLibraryHub({
                 const name = (ex.name || '').toLowerCase();
                 const pattern = (ex.movement_pattern || '').toLowerCase();
                 const eq = (ex.equipment || '').toLowerCase();
-                const cues = (ex.instructions || ex.formCue || '').toLowerCase();
+                const cues = (
+                    ex.instructions ||
+                    ex.formCue ||
+                    ''
+                ).toLowerCase();
                 const cat = (ex.category || '').toLowerCase();
-                if (!name.includes(searchLower) && !pattern.includes(searchLower) && !eq.includes(searchLower) && !cues.includes(searchLower) && !cat.includes(searchLower)) {
+                if (
+                    !name.includes(searchLower) &&
+                    !pattern.includes(searchLower) &&
+                    !eq.includes(searchLower) &&
+                    !cues.includes(searchLower) &&
+                    !cat.includes(searchLower)
+                ) {
                     return false;
                 }
             }
 
-            // 2. Muscle Anatomy Filter
+            // 2. Muscle Anatomy / Discipline Filter
             if (muscleLower !== 'all') {
-                const muscleName = (ex.muscle_group || ex.muscle || ex.targetMuscle || '').toLowerCase();
-                if (muscleLower === 'legs') {
-                    if (!muscleName.includes('leg') && !muscleName.includes('quad') && !muscleName.includes('hamstring') && !muscleName.includes('glute') && !muscleName.includes('calv')) {
+                const muscleName = (
+                    ex.muscle_group ||
+                    ex.muscle ||
+                    ex.targetMuscle ||
+                    ''
+                ).toLowerCase();
+                const catName = (ex.category || '').toLowerCase();
+                if (muscleLower === 'pilates-yoga') {
+                    if (
+                        !catName.includes('pilates') &&
+                        !catName.includes('yoga')
+                    ) {
                         return false;
                     }
                 } else if (muscleLower === 'core') {
-                    if (!muscleName.includes('core') && !muscleName.includes('ab') && !muscleName.includes('waist')) {
+                    if (
+                        !muscleName.includes('core') &&
+                        !muscleName.includes('ab') &&
+                        !muscleName.includes('waist')
+                    ) {
                         return false;
                     }
-                } else if (muscleLower === 'functional') {
-                    if (!muscleName.includes('functional') && !muscleName.includes('mobility') && !muscleName.includes('full')) {
+                } else if (muscleLower === 'mobility') {
+                    if (
+                        !muscleName.includes('mobility') &&
+                        !muscleName.includes('flexibility') &&
+                        !catName.includes('yoga')
+                    ) {
+                        return false;
+                    }
+                } else if (muscleLower === 'cardio') {
+                    if (
+                        !muscleName.includes('cardio') &&
+                        !catName.includes('cardio')
+                    ) {
                         return false;
                     }
                 } else {
@@ -173,7 +219,11 @@ export function ExerciseLibraryHub({
 
             // 5. Difficulty Filter
             if (diffLower !== 'all') {
-                const diff = (ex.difficulty_level || ex.difficulty || '').toLowerCase();
+                const diff = (
+                    ex.difficulty_level ||
+                    ex.difficulty ||
+                    ''
+                ).toLowerCase();
                 if (!diff.includes(diffLower)) {
                     return false;
                 }
@@ -181,7 +231,14 @@ export function ExerciseLibraryHub({
 
             return true;
         });
-    }, [exercises, search, selectedMuscle, selectedEquipment, selectedCategory, selectedDifficulty]);
+    }, [
+        exercises,
+        search,
+        selectedMuscle,
+        selectedEquipment,
+        selectedCategory,
+        selectedDifficulty,
+    ]);
 
     // Total pages calculation
     const totalPages = useMemo(() => {
@@ -207,7 +264,10 @@ export function ExerciseLibraryHub({
         const page = Math.max(1, Math.min(newPage, totalPages));
         setCurrentPage(page);
         if (gridTopRef.current) {
-            gridTopRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            gridTopRef.current.scrollIntoView({
+                behavior: 'smooth',
+                block: 'start',
+            });
         }
     };
 
@@ -219,7 +279,12 @@ export function ExerciseLibraryHub({
         setSelectedDifficulty('all');
     };
 
-    const isAnyFilterActive = search !== '' || selectedMuscle !== 'all' || selectedEquipment !== 'all' || selectedCategory !== 'all' || selectedDifficulty !== 'all';
+    const isAnyFilterActive =
+        search !== '' ||
+        selectedMuscle !== 'all' ||
+        selectedEquipment !== 'all' ||
+        selectedCategory !== 'all' ||
+        selectedDifficulty !== 'all';
 
     // Smart pagination buttons window
     const pageNumbers = useMemo(() => {
@@ -246,19 +311,35 @@ export function ExerciseLibraryHub({
     const getDifficultyBadge = (level?: string) => {
         const normalized = (level || 'intermediate').toLowerCase();
         if (normalized.includes('beg')) {
-            return <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">Beginner</span>;
+            return (
+                <span className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] text-emerald-400 uppercase">
+                    Beginner
+                </span>
+            );
         }
         if (normalized.includes('adv')) {
-            return <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30">Advanced</span>;
+            return (
+                <span className="rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] text-amber-400 uppercase">
+                    Advanced
+                </span>
+            );
         }
         if (normalized.includes('elit')) {
-            return <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-400 border border-rose-500/30">Elite</span>;
+            return (
+                <span className="rounded-full border border-rose-500/30 bg-rose-500/15 px-2 py-0.5 font-mono text-[10px] text-rose-400 uppercase">
+                    Elite
+                </span>
+            );
         }
-        return <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-400 border border-blue-500/30">Intermediate</span>;
+        return (
+            <span className="rounded-full border border-blue-500/30 bg-blue-500/15 px-2 py-0.5 font-mono text-[10px] text-blue-400 uppercase">
+                Intermediate
+            </span>
+        );
     };
 
     return (
-        <div className="space-y-6 animate-in fade-in duration-300">
+        <div className="animate-in space-y-6 duration-300 fade-in">
             {/* 1. Universal PageHeader */}
             <PageHeader
                 title={title}
@@ -266,7 +347,7 @@ export function ExerciseLibraryHub({
                 eyebrow={eyebrow}
                 icon={Dumbbell}
                 badge={
-                    <span className="px-2.5 py-1 rounded-[6px] text-xs font-mono font-bold bg-brand-red/10 text-brand-red border border-brand-red/30">
+                    <span className="rounded-[6px] border border-brand-red/30 bg-brand-red/10 px-2.5 py-1 font-mono text-xs font-bold text-brand-red">
                         {exercises.length} TOTAL MOVEMENTS
                     </span>
                 }
@@ -274,8 +355,8 @@ export function ExerciseLibraryHub({
 
             {/* 2. Primary Muscle Anatomy Quick Filter Pills */}
             <GlassCard className="p-4">
-                <div className="flex items-center justify-between mb-2.5">
-                    <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+                <div className="mb-2.5 flex items-center justify-between">
+                    <span className="flex items-center gap-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
                         <Dumbbell className="h-3.5 w-3.5 text-brand-red" />
                         Target Anatomy:
                     </span>
@@ -283,7 +364,7 @@ export function ExerciseLibraryHub({
                         <button
                             type="button"
                             onClick={() => setSelectedMuscle('all')}
-                            className="text-xs text-brand-red hover:underline flex items-center gap-1 cursor-pointer"
+                            className="flex cursor-pointer items-center gap-1 text-xs text-brand-red hover:underline"
                         >
                             Reset Muscle <X className="h-3 w-3" />
                         </button>
@@ -297,10 +378,10 @@ export function ExerciseLibraryHub({
                                 key={opt.value}
                                 type="button"
                                 onClick={() => setSelectedMuscle(opt.value)}
-                                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                                className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
                                     isSelected
-                                        ? 'bg-brand-red text-white shadow-xs font-semibold'
-                                        : 'bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted/70 border border-border/50'
+                                        ? 'bg-brand-red font-semibold text-white shadow-xs'
+                                        : 'border border-border/50 bg-muted/40 text-muted-foreground hover:bg-muted/70 hover:text-foreground'
                                 }`}
                             >
                                 {opt.label}
@@ -312,33 +393,35 @@ export function ExerciseLibraryHub({
 
             {/* 3. Search, Multi-Criteria Filtering, and Viewing Cards Options */}
             <GlassCard className="p-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-                    <div className="sm:col-span-2 relative">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                    <div className="relative sm:col-span-2">
+                        <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                         <input
                             type="text"
                             placeholder="Search exercise, movement pattern, equipment..."
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
-                            className="w-full pl-9 pr-4 py-2 bg-muted/40 border border-border rounded-xl text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-brand-red transition-colors"
+                            className="w-full rounded-xl border border-border bg-muted/40 py-2 pr-4 pl-9 text-xs text-foreground transition-colors placeholder:text-muted-foreground focus:border-brand-red focus:outline-none sm:text-sm"
                         />
                     </div>
 
                     <select
                         value={selectedEquipment}
                         onChange={(e) => setSelectedEquipment(e.target.value)}
-                        className="bg-muted/40 border border-border rounded-xl px-3 py-2 text-xs sm:text-sm text-foreground focus:outline-none focus:border-brand-red cursor-pointer"
+                        className="cursor-pointer rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs text-foreground focus:border-brand-red focus:outline-none sm:text-sm"
                     >
                         <option value="all">All Equipment Types</option>
                         {equipmentOptions.slice(0, 30).map((eq) => (
-                            <option key={eq} value={eq}>{eq}</option>
+                            <option key={eq} value={eq}>
+                                {eq}
+                            </option>
                         ))}
                     </select>
 
                     <select
                         value={selectedDifficulty}
                         onChange={(e) => setSelectedDifficulty(e.target.value)}
-                        className="bg-muted/40 border border-border rounded-xl px-3 py-2 text-xs sm:text-sm text-foreground focus:outline-none focus:border-brand-red cursor-pointer"
+                        className="cursor-pointer rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs text-foreground focus:border-brand-red focus:outline-none sm:text-sm"
                     >
                         <option value="all">All Difficulties</option>
                         <option value="beginner">Beginner</option>
@@ -350,12 +433,16 @@ export function ExerciseLibraryHub({
                     <div className="flex items-center gap-2">
                         <select
                             value={selectedCategory}
-                            onChange={(e) => setSelectedCategory(e.target.value)}
-                            className="flex-1 bg-muted/40 border border-border rounded-xl px-3 py-2 text-xs sm:text-sm text-foreground focus:outline-none focus:border-brand-red cursor-pointer"
+                            onChange={(e) =>
+                                setSelectedCategory(e.target.value)
+                            }
+                            className="flex-1 cursor-pointer rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs text-foreground focus:border-brand-red focus:outline-none sm:text-sm"
                         >
                             <option value="all">All Categories</option>
                             {categoryOptions.map((c) => (
-                                <option key={c} value={c}>{c}</option>
+                                <option key={c} value={c}>
+                                    {c}
+                                </option>
                             ))}
                         </select>
 
@@ -364,7 +451,7 @@ export function ExerciseLibraryHub({
                                 type="button"
                                 onClick={handleClearFilters}
                                 title="Clear all filters"
-                                className="p-2 rounded-xl border border-border text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer"
+                                className="cursor-pointer rounded-xl border border-border p-2 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
                             >
                                 <X className="h-4 w-4" />
                             </button>
@@ -373,32 +460,40 @@ export function ExerciseLibraryHub({
                 </div>
 
                 {/* Filter Results Tracker & Viewing Cards Options Bar */}
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mt-3 pt-3 border-t border-border/50 text-xs text-muted-foreground">
-                    <div className="flex items-center gap-2 flex-wrap">
+                <div className="mt-3 flex flex-col justify-between gap-3 border-t border-border/50 pt-3 text-xs text-muted-foreground md:flex-row md:items-center">
+                    <div className="flex flex-wrap items-center gap-2">
                         <span>
                             Showing{' '}
                             <strong className="text-foreground">
                                 {filteredExercises.length === 0
                                     ? 0
                                     : cardsPerPage === 'all'
-                                    ? `1–${filteredExercises.length}`
-                                    : `${(currentPage - 1) * cardsPerPage + 1}–${Math.min(currentPage * cardsPerPage, filteredExercises.length)}`}
+                                      ? `1–${filteredExercises.length}`
+                                      : `${(currentPage - 1) * cardsPerPage + 1}–${Math.min(currentPage * cardsPerPage, filteredExercises.length)}`}
                             </strong>{' '}
-                            of <strong className="text-foreground">{filteredExercises.length}</strong> movements{' '}
+                            of{' '}
+                            <strong className="text-foreground">
+                                {filteredExercises.length}
+                            </strong>{' '}
+                            movements{' '}
                             {filteredExercises.length !== exercises.length && (
-                                <span className="text-muted-foreground/80">(from {exercises.length} total)</span>
+                                <span className="text-muted-foreground/80">
+                                    (from {exercises.length} total)
+                                </span>
                             )}
                         </span>
                         {cardsPerPage !== 'all' && totalPages > 1 && (
-                            <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-muted text-foreground border border-border/60">
+                            <span className="rounded border border-border/60 bg-muted px-2 py-0.5 font-mono text-[11px] text-foreground">
                                 Page {currentPage} of {totalPages}
                             </span>
                         )}
                     </div>
 
                     {/* Viewing Cards Options Controls */}
-                    <div className="flex items-center gap-2.5 flex-wrap">
-                        <span className="text-xs font-semibold text-muted-foreground">Viewing Cards:</span>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        <span className="text-xs font-semibold text-muted-foreground">
+                            Viewing Cards:
+                        </span>
                         <div className="inline-flex rounded-lg border border-border/60 bg-muted/30 p-0.5">
                             {[9, 18, 27, 36].map((count) => (
                                 <button
@@ -406,10 +501,10 @@ export function ExerciseLibraryHub({
                                     type="button"
                                     onClick={() => setCardsPerPage(count)}
                                     className={cn(
-                                        "px-2.5 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer",
+                                        'cursor-pointer rounded-md px-2.5 py-1 text-xs font-semibold transition-all',
                                         cardsPerPage === count
-                                            ? "bg-brand-red text-white shadow-xs"
-                                            : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                                            ? 'bg-brand-red text-white shadow-xs'
+                                            : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
                                     )}
                                     title={`Show ${count} cards per page`}
                                 >
@@ -420,10 +515,10 @@ export function ExerciseLibraryHub({
                                 type="button"
                                 onClick={() => setCardsPerPage('all')}
                                 className={cn(
-                                    "px-2.5 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer",
+                                    'cursor-pointer rounded-md px-2.5 py-1 text-xs font-semibold transition-all',
                                     cardsPerPage === 'all'
-                                        ? "bg-brand-red text-white shadow-xs"
-                                        : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                                        ? 'bg-brand-red text-white shadow-xs'
+                                        : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
                                 )}
                                 title="Show all cards at once"
                             >
@@ -434,7 +529,7 @@ export function ExerciseLibraryHub({
                             <button
                                 type="button"
                                 onClick={handleClearFilters}
-                                className="text-brand-red hover:underline text-xs font-semibold ml-1 cursor-pointer"
+                                className="ml-1 cursor-pointer text-xs font-semibold text-brand-red hover:underline"
                             >
                                 Reset filters
                             </button>
@@ -448,82 +543,122 @@ export function ExerciseLibraryHub({
 
             {/* 4. Master Exercise Catalog Grid: 3 cards per row on desktop so full names display cleanly */}
             {paginatedExercises.length === 0 ? (
-                <GlassCard className="py-16 text-center text-muted-foreground border border-dashed border-border rounded-2xl p-8 bg-muted/10">
-                    <Dumbbell className="h-10 w-10 mx-auto text-muted-foreground/40 mb-3" />
-                    <div className="font-semibold text-foreground text-sm">No exercises found</div>
-                    <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
-                        No movement matches your active search term or filter selection.
+                <GlassCard className="rounded-2xl border border-dashed border-border bg-muted/10 p-8 py-16 text-center text-muted-foreground">
+                    <Dumbbell className="mx-auto mb-3 h-10 w-10 text-muted-foreground/40" />
+                    <div className="text-sm font-semibold text-foreground">
+                        No exercises found
+                    </div>
+                    <p className="mx-auto mt-1 max-w-sm text-xs text-muted-foreground">
+                        No movement matches your active search term or filter
+                        selection.
                     </p>
                     <div className="mt-4">
-                        <SquircleButton variant="outline" size="sm" onClick={handleClearFilters}>
+                        <SquircleButton
+                            variant="outline"
+                            size="sm"
+                            onClick={handleClearFilters}
+                        >
                             Clear Filters & View All
                         </SquircleButton>
                     </div>
                 </GlassCard>
             ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
                     {paginatedExercises.map((ex) => {
-                        const muscle = ex.muscle_group || ex.muscle || ex.targetMuscle || 'General';
-                        const equipment = ex.equipment || 'Gym Equipment';
-                        const instructions = ex.instructions || ex.formCue || '';
+                        const muscle =
+                            ex.muscle_group ||
+                            ex.muscle ||
+                            ex.targetMuscle ||
+                            'General';
+                        const equipment = ex.equipment || 'Bodyweight & Mat';
+                        const rawInstructions =
+                            ex.instructions || ex.formCue || '';
+                        const { coachingText, prescription } =
+                            parseExerciseInstructions(rawInstructions);
                         const videoUrl = ex.video_url || ex.videoUrl;
 
                         return (
                             <GlassCard
                                 key={ex.id}
-                                className="p-5 flex flex-col justify-between hover:border-brand-red/40 transition-all group shadow-xs"
+                                className="group flex flex-col justify-between overflow-hidden shadow-xs transition-all hover:border-brand-red/40"
                             >
-                                <div className="space-y-3">
-                                    <div className="flex items-start justify-between gap-3">
-                                        <div className="min-w-0 flex-1">
-                                            {/* Full exercise name display without line clamping */}
-                                            <h4 className="font-extrabold text-sm sm:text-base text-foreground group-hover:text-brand-red transition-colors leading-snug break-words">
+                                <div>
+                                    {/* Start/End Demonstration Photos or Anatomical Muscle Map */}
+                                    <ExerciseVisualStage
+                                        exercise={ex}
+                                        variant="card"
+                                        onClick={() => setSelectedExercise(ex)}
+                                        className="border-b border-border/60"
+                                        topLeftBadge={
+                                            ex.category ? (
+                                                <span className="rounded-full border border-white/15 bg-black/65 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-sm">
+                                                    {ex.category}
+                                                </span>
+                                            ) : null
+                                        }
+                                        topRightBadge={getDifficultyBadge(
+                                            ex.difficulty_level ||
+                                                ex.difficulty,
+                                        )}
+                                    />
+
+                                    <div className="space-y-3 p-5">
+                                        {/* Full-width Exercise Name so long names are always cleanly visible */}
+                                        <div>
+                                            <h4
+                                                onClick={() =>
+                                                    setSelectedExercise(ex)
+                                                }
+                                                className="cursor-pointer text-base leading-snug font-extrabold break-words text-foreground transition-colors group-hover:text-brand-red"
+                                            >
                                                 {ex.name}
                                             </h4>
-                                            <span className="text-[10px] font-mono text-muted-foreground block truncate mt-0.5">
-                                                {ex.slug || `ex-${ex.id}`}
-                                            </span>
+                                            {ex.movement_pattern && (
+                                                <div className="mt-1 flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
+                                                    <Activity className="h-3 w-3 shrink-0 text-brand-red" />
+                                                    <span>
+                                                        {ex.movement_pattern}
+                                                    </span>
+                                                </div>
+                                            )}
                                         </div>
-                                        <div className="flex-shrink-0">
-                                            {getDifficultyBadge(ex.difficulty_level || ex.difficulty)}
-                                        </div>
-                                    </div>
 
-                                    <div className="flex flex-wrap gap-1.5 text-[11px]">
-                                        <span className="px-2 py-0.5 rounded-md bg-brand-red/10 text-brand-red font-semibold border border-brand-red/20">
-                                            🎯 {muscle}
-                                        </span>
-                                        <span className="px-2 py-0.5 rounded-md bg-muted text-muted-foreground font-medium border border-border">
-                                            ⚙️ {equipment}
-                                        </span>
-                                        {ex.category && (
-                                            <span className="px-2 py-0.5 rounded-md bg-muted text-muted-foreground font-mono">
-                                                {ex.category}
+                                        <div className="flex flex-wrap gap-1.5 text-[11px]">
+                                            <span className="inline-flex items-center gap-1 rounded-md border border-brand-red/20 bg-brand-red/10 px-2 py-0.5 font-semibold text-brand-red">
+                                                <Target className="h-3 w-3" />{' '}
+                                                {muscle}
                                             </span>
+                                            <span className="rounded-md border border-border bg-muted px-2 py-0.5 font-medium text-muted-foreground">
+                                                {equipment}
+                                            </span>
+                                        </div>
+
+                                        {coachingText && (
+                                            <div className="space-y-2 rounded-xl border border-border/40 bg-muted/20 p-3">
+                                                <p className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
+                                                    {coachingText}
+                                                </p>
+                                                {prescription && (
+                                                    <div className="inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-background/80 px-2 py-0.5 text-[10px] font-semibold text-foreground">
+                                                        <Sparkles className="h-2.5 w-2.5 text-brand-red" />
+                                                        <span>
+                                                            {prescription}
+                                                        </span>
+                                                    </div>
+                                                )}
+                                            </div>
                                         )}
                                     </div>
-
-                                    {ex.movement_pattern && (
-                                        <div className="text-[11px] text-muted-foreground font-mono flex items-center gap-1.5">
-                                            <Activity className="h-3.5 w-3.5 text-brand-red" />
-                                            <span>Pattern: {ex.movement_pattern}</span>
-                                        </div>
-                                    )}
-
-                                    {instructions && (
-                                        <p className="text-xs text-muted-foreground line-clamp-3 leading-relaxed bg-muted/20 p-2.5 rounded-lg border border-border/40">
-                                            {instructions}
-                                        </p>
-                                    )}
                                 </div>
 
-                                <div className="flex items-center justify-between pt-3 mt-4 border-t border-border text-xs">
+                                <div className="flex items-center justify-between border-t border-border bg-muted/10 px-5 py-3.5 text-xs">
                                     <button
                                         type="button"
                                         onClick={() => setSelectedExercise(ex)}
-                                        className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 font-semibold cursor-pointer transition-colors"
+                                        className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
                                     >
-                                        <Info className="h-3.5 w-3.5 text-brand-red" /> Details &amp; Cues
+                                        <Info className="h-3.5 w-3.5 text-brand-red" />{' '}
+                                        Details &amp; Form Cues
                                     </button>
 
                                     {videoUrl ? (
@@ -531,12 +666,15 @@ export function ExerciseLibraryHub({
                                             href={videoUrl}
                                             target="_blank"
                                             rel="noreferrer"
-                                            className="text-brand-red hover:underline flex items-center gap-1 text-[11px] font-semibold"
+                                            className="flex items-center gap-1 text-[11px] font-semibold text-brand-red hover:underline"
                                         >
-                                            <Play className="h-3 w-3 fill-current" /> Demo
+                                            <Play className="h-3 w-3 fill-current" />{' '}
+                                            Demo
                                         </a>
                                     ) : (
-                                        <span className="text-[11px] text-muted-foreground/60">Standard Form</span>
+                                        <span className="text-[11px] text-muted-foreground/60">
+                                            Model Verified
+                                        </span>
                                     )}
                                 </div>
                             </GlassCard>
@@ -547,20 +685,30 @@ export function ExerciseLibraryHub({
 
             {/* 5. Pagination Controls & "Show More Pages" Navigation */}
             {cardsPerPage !== 'all' && totalPages > 1 && (
-                <div className="p-4 sm:p-5 bg-muted/20 border border-border rounded-2xl flex flex-col md:flex-row items-center justify-between gap-4 mt-6">
-                    <div className="text-xs text-muted-foreground text-center md:text-left">
-                        Showing Page <strong className="text-foreground">{currentPage}</strong> of{' '}
-                        <strong className="text-foreground">{totalPages}</strong> (
-                        <span className="font-semibold text-foreground">{filteredExercises.length}</span> total movements)
+                <div className="mt-6 flex flex-col items-center justify-between gap-4 rounded-2xl border border-border bg-muted/20 p-4 sm:p-5 md:flex-row">
+                    <div className="text-center text-xs text-muted-foreground md:text-left">
+                        Showing Page{' '}
+                        <strong className="text-foreground">
+                            {currentPage}
+                        </strong>{' '}
+                        of{' '}
+                        <strong className="text-foreground">
+                            {totalPages}
+                        </strong>{' '}
+                        (
+                        <span className="font-semibold text-foreground">
+                            {filteredExercises.length}
+                        </span>{' '}
+                        total movements)
                     </div>
 
-                    <div className="flex items-center gap-1.5 flex-wrap justify-center">
+                    <div className="flex flex-wrap items-center justify-center gap-1.5">
                         {/* First Page */}
                         <button
                             type="button"
                             disabled={currentPage === 1}
                             onClick={() => handlePageChange(1)}
-                            className="h-8.5 px-2.5 rounded-lg text-xs font-semibold bg-muted/40 hover:bg-muted text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:pointer-events-none transition-colors border border-border/50 cursor-pointer flex items-center gap-1"
+                            className="flex h-8.5 cursor-pointer items-center gap-1 rounded-lg border border-border/50 bg-muted/40 px-2.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
                             title="First page"
                         >
                             <ChevronsLeft className="h-3.5 w-3.5" />
@@ -571,41 +719,44 @@ export function ExerciseLibraryHub({
                             type="button"
                             disabled={currentPage === 1}
                             onClick={() => handlePageChange(currentPage - 1)}
-                            className="h-8.5 px-3 rounded-lg text-xs font-semibold bg-muted/40 hover:bg-muted text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:pointer-events-none transition-colors border border-border/50 cursor-pointer flex items-center gap-1"
+                            className="flex h-8.5 cursor-pointer items-center gap-1 rounded-lg border border-border/50 bg-muted/40 px-3 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
                             title="Previous page"
                         >
                             <ChevronLeft className="h-3.5 w-3.5" /> Prev
                         </button>
 
                         {/* Page Numbers */}
-                        {pageNumbers.map((p, idx) => (
+                        {pageNumbers.map((p, idx) =>
                             typeof p === 'number' ? (
                                 <button
                                     key={p}
                                     type="button"
                                     onClick={() => handlePageChange(p)}
                                     className={cn(
-                                        "min-w-[34px] h-8.5 px-2.5 rounded-lg text-xs font-bold transition-all cursor-pointer",
+                                        'h-8.5 min-w-[34px] cursor-pointer rounded-lg px-2.5 text-xs font-bold transition-all',
                                         currentPage === p
-                                            ? "bg-brand-red text-white shadow-xs"
-                                            : "bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted border border-border/50"
+                                            ? 'bg-brand-red text-white shadow-xs'
+                                            : 'border border-border/50 bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground',
                                     )}
                                 >
                                     {p}
                                 </button>
                             ) : (
-                                <span key={`ellipsis-${idx}`} className="px-1.5 text-xs text-muted-foreground">
+                                <span
+                                    key={`ellipsis-${idx}`}
+                                    className="px-1.5 text-xs text-muted-foreground"
+                                >
                                     •••
                                 </span>
-                            )
-                        ))}
+                            ),
+                        )}
 
                         {/* Next Page */}
                         <button
                             type="button"
                             disabled={currentPage === totalPages}
                             onClick={() => handlePageChange(currentPage + 1)}
-                            className="h-8.5 px-3 rounded-lg text-xs font-semibold bg-muted/40 hover:bg-muted text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:pointer-events-none transition-colors border border-border/50 cursor-pointer flex items-center gap-1"
+                            className="flex h-8.5 cursor-pointer items-center gap-1 rounded-lg border border-border/50 bg-muted/40 px-3 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
                             title="Next page"
                         >
                             Next <ChevronRight className="h-3.5 w-3.5" />
@@ -616,7 +767,7 @@ export function ExerciseLibraryHub({
                             type="button"
                             disabled={currentPage === totalPages}
                             onClick={() => handlePageChange(totalPages)}
-                            className="h-8.5 px-2.5 rounded-lg text-xs font-semibold bg-muted/40 hover:bg-muted text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:pointer-events-none transition-colors border border-border/50 cursor-pointer flex items-center gap-1"
+                            className="flex h-8.5 cursor-pointer items-center gap-1 rounded-lg border border-border/50 bg-muted/40 px-2.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
                             title="Last page"
                         >
                             <ChevronsRight className="h-3.5 w-3.5" />
@@ -633,105 +784,200 @@ export function ExerciseLibraryHub({
                             onClick={() => handlePageChange(currentPage + 1)}
                             className="font-semibold"
                         >
-                            Show Next Page ({Math.min(typeof cardsPerPage === 'number' ? cardsPerPage : 9, filteredExercises.length - currentPage * (typeof cardsPerPage === 'number' ? cardsPerPage : 9))} more)
+                            Show Next Page (
+                            {Math.min(
+                                typeof cardsPerPage === 'number'
+                                    ? cardsPerPage
+                                    : 9,
+                                filteredExercises.length -
+                                    currentPage *
+                                        (typeof cardsPerPage === 'number'
+                                            ? cardsPerPage
+                                            : 9),
+                            )}{' '}
+                            more)
                         </SquircleButton>
                     )}
                 </div>
             )}
 
             {/* 6. Detailed Exercise Modal */}
-            {selectedExercise && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
-                    <GlassCard className="max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl border-brand-red/30">
-                        <div className="flex items-center justify-between border-b border-border pb-3">
-                            <div>
-                                <h3 className="font-extrabold text-foreground text-base sm:text-lg">{selectedExercise.name}</h3>
-                                <p className="text-xs font-mono text-muted-foreground">
-                                    Slug: {selectedExercise.slug || `ex-${selectedExercise.id}`}
-                                </p>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={() => setSelectedExercise(null)}
-                                className="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted/60 transition-colors cursor-pointer"
-                            >
-                                <X className="h-5 w-5" />
-                            </button>
-                        </div>
+            {selectedExercise &&
+                (() => {
+                    const { coachingText, prescription } =
+                        parseExerciseInstructions(
+                            selectedExercise.instructions ||
+                                selectedExercise.formCue,
+                        );
+                    const secondaryList = Array.isArray(
+                        selectedExercise.secondary_muscles,
+                    )
+                        ? selectedExercise.secondary_muscles
+                        : [];
 
-                        <div className="space-y-3 text-xs sm:text-sm">
-                            <div className="grid grid-cols-2 gap-3 p-3 bg-muted/30 rounded-xl border border-border">
-                                <div>
-                                    <span className="text-[11px] text-muted-foreground block">Primary Muscle</span>
-                                    <span className="font-bold text-foreground">
-                                        {selectedExercise.muscle_group || selectedExercise.muscle || selectedExercise.targetMuscle || 'General'}
-                                    </span>
-                                </div>
-                                <div>
-                                    <span className="text-[11px] text-muted-foreground block">Equipment</span>
-                                    <span className="font-bold text-foreground">{selectedExercise.equipment || 'Gym Equipment'}</span>
-                                </div>
-                                <div>
-                                    <span className="text-[11px] text-muted-foreground block">Category</span>
-                                    <span className="font-bold text-foreground">{selectedExercise.category || 'General'}</span>
-                                </div>
-                                <div>
-                                    <span className="text-[11px] text-muted-foreground block">Difficulty</span>
-                                    <span className="font-bold capitalize text-foreground">
-                                        {selectedExercise.difficulty_level || selectedExercise.difficulty || 'Intermediate'}
-                                    </span>
-                                </div>
-                            </div>
-
-                            {selectedExercise.movement_pattern && (
-                                <div>
-                                    <span className="text-[11px] text-muted-foreground block font-semibold uppercase">Movement Pattern</span>
-                                    <p className="text-xs text-foreground mt-0.5">{selectedExercise.movement_pattern}</p>
-                                </div>
-                            )}
-
-                            {(selectedExercise.instructions || selectedExercise.formCue) && (
-                                <div>
-                                    <span className="text-[11px] text-muted-foreground block font-semibold uppercase">Execution Instructions &amp; Kinematic Cues</span>
-                                    <p className="text-xs text-foreground leading-relaxed mt-1 p-3 bg-muted/20 rounded-xl border border-border whitespace-pre-wrap">
-                                        {selectedExercise.instructions || selectedExercise.formCue}
-                                    </p>
-                                </div>
-                            )}
-
-                            {selectedExercise.safety_notes && (
-                                <div>
-                                    <span className="text-[11px] text-amber-400 block font-semibold uppercase flex items-center gap-1">
-                                        <AlertTriangle className="h-3.5 w-3.5" /> Safety Notes &amp; Contraindications
-                                    </span>
-                                    <p className="text-xs text-amber-200/90 leading-relaxed mt-1 p-3 bg-amber-500/10 rounded-xl border border-amber-500/20 whitespace-pre-wrap">
-                                        {selectedExercise.safety_notes}
-                                    </p>
-                                </div>
-                            )}
-
-                            {(selectedExercise.video_url || selectedExercise.videoUrl) && (
-                                <div className="pt-2">
-                                    <a
-                                        href={selectedExercise.video_url || selectedExercise.videoUrl}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-brand-red hover:bg-brand-red-hover text-white text-xs font-semibold shadow-xs transition-colors"
+                    return (
+                        <div className="fixed inset-0 z-50 flex animate-in items-center justify-center bg-black/75 p-4 backdrop-blur-sm duration-200 fade-in">
+                            <GlassCard className="max-h-[90vh] w-full max-w-xl space-y-4 overflow-y-auto border-brand-red/30 p-6 shadow-2xl">
+                                <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
+                                    <div>
+                                        <h3 className="text-base leading-snug font-extrabold text-foreground sm:text-lg">
+                                            {selectedExercise.name}
+                                        </h3>
+                                        <p className="mt-0.5 font-mono text-xs text-muted-foreground">
+                                            {selectedExercise.category ||
+                                                'Strength'}{' '}
+                                            &middot;{' '}
+                                            {selectedExercise.movement_pattern ||
+                                                'Standard Movement'}
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setSelectedExercise(null)
+                                        }
+                                        className="shrink-0 cursor-pointer rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
                                     >
-                                        <Play className="h-3.5 w-3.5 fill-current" /> Watch Video Demonstration <ExternalLink className="h-3 w-3 ml-1" />
-                                    </a>
+                                        <X className="h-5 w-5" />
+                                    </button>
                                 </div>
-                            )}
-                        </div>
 
-                        <div className="flex justify-end pt-3 border-t border-border">
-                            <SquircleButton variant="outline" size="sm" onClick={() => setSelectedExercise(null)}>
-                                Close
-                            </SquircleButton>
+                                {/* Start & End Demonstration Photos or Anatomical Muscle Map */}
+                                <ExerciseVisualStage
+                                    exercise={selectedExercise}
+                                    variant="modal"
+                                    className="rounded-2xl border border-border"
+                                />
+
+                                <div className="space-y-3 text-xs sm:text-sm">
+                                    <div className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-muted/30 p-3.5">
+                                        <div>
+                                            <span className="block text-[11px] text-muted-foreground">
+                                                Primary Muscle
+                                            </span>
+                                            <span className="font-bold text-foreground">
+                                                {selectedExercise.muscle_group ||
+                                                    selectedExercise.muscle ||
+                                                    selectedExercise.targetMuscle ||
+                                                    'General'}
+                                            </span>
+                                        </div>
+                                        <div>
+                                            <span className="block text-[11px] text-muted-foreground">
+                                                Equipment
+                                            </span>
+                                            <span className="font-bold text-foreground">
+                                                {selectedExercise.equipment ||
+                                                    'Bodyweight & Mat'}
+                                            </span>
+                                        </div>
+                                        <div>
+                                            <span className="block text-[11px] text-muted-foreground">
+                                                Category
+                                            </span>
+                                            <span className="font-bold text-foreground">
+                                                {selectedExercise.category ||
+                                                    'General'}
+                                            </span>
+                                        </div>
+                                        <div>
+                                            <span className="block text-[11px] text-muted-foreground">
+                                                Difficulty
+                                            </span>
+                                            <span className="font-bold text-foreground capitalize">
+                                                {selectedExercise.difficulty_level ||
+                                                    selectedExercise.difficulty ||
+                                                    'Intermediate'}
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    {secondaryList.length > 0 && (
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            <span className="mr-1 text-[11px] font-semibold text-muted-foreground uppercase">
+                                                Secondary Muscles:
+                                            </span>
+                                            {secondaryList.map((m) => (
+                                                <span
+                                                    key={m}
+                                                    className="rounded-md border border-border bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground"
+                                                >
+                                                    {m}
+                                                </span>
+                                            ))}
+                                        </div>
+                                    )}
+
+                                    {coachingText && (
+                                        <div>
+                                            <span className="block text-[11px] font-semibold text-muted-foreground uppercase">
+                                                Execution &amp; Coaching Guide
+                                            </span>
+                                            <div className="mt-1.5 space-y-2.5 rounded-xl border border-border bg-muted/20 p-3.5">
+                                                <p className="text-xs leading-relaxed whitespace-pre-wrap text-foreground sm:text-sm">
+                                                    {coachingText}
+                                                </p>
+                                                {prescription && (
+                                                    <div className="inline-flex items-center gap-1.5 rounded-lg border border-brand-red/25 bg-brand-red/10 px-2.5 py-1 text-xs font-semibold text-brand-red">
+                                                        <Sparkles className="h-3.5 w-3.5" />
+                                                        <span>
+                                                            Recommended:{' '}
+                                                            {prescription}
+                                                        </span>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {selectedExercise.safety_notes && (
+                                        <div>
+                                            <span className="block flex items-center gap-1 text-[11px] font-semibold text-amber-500 uppercase">
+                                                <AlertTriangle className="h-3.5 w-3.5" />{' '}
+                                                Safety Notes &amp; Form
+                                                Guardrails
+                                            </span>
+                                            <p className="mt-1 rounded-xl border border-amber-500/20 bg-amber-500/10 p-3 text-xs leading-relaxed whitespace-pre-wrap text-amber-700 dark:text-amber-200/90">
+                                                {selectedExercise.safety_notes}
+                                            </p>
+                                        </div>
+                                    )}
+
+                                    {(selectedExercise.video_url ||
+                                        selectedExercise.videoUrl) && (
+                                        <div className="pt-2">
+                                            <a
+                                                href={
+                                                    selectedExercise.video_url ||
+                                                    selectedExercise.videoUrl
+                                                }
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className="inline-flex items-center gap-2 rounded-xl bg-brand-red px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-red-hover"
+                                            >
+                                                <Play className="h-3.5 w-3.5 fill-current" />{' '}
+                                                Watch Video Demonstration{' '}
+                                                <ExternalLink className="ml-1 h-3 w-3" />
+                                            </a>
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div className="flex justify-end border-t border-border pt-3">
+                                    <SquircleButton
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() =>
+                                            setSelectedExercise(null)
+                                        }
+                                    >
+                                        Close
+                                    </SquircleButton>
+                                </div>
+                            </GlassCard>
                         </div>
-                    </GlassCard>
-                </div>
-            )}
+                    );
+                })()}
         </div>
     );
 }

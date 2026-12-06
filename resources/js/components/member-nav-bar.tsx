@@ -71,7 +71,7 @@ export function MemberNavBar({
     useGymFavicon(currentGym?.favicon_url);
 
     return (
-        <header className="sticky top-0 z-40 w-full backdrop-blur-md bg-background/85 border-b border-border transition-colors">
+        <header className="liquid-glass-bar sticky top-0 z-40 w-full transition-colors">
             <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
                 {/* Brand & Gym Identifier */}
                 <div className="flex items-center gap-3 shrink-0">

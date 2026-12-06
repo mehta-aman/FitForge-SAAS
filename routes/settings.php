@@ -1,11 +1,23 @@
 <?php
 
+declare(strict_types=1);
+
 use App\Http\Controllers\Settings\BillingController;
 use App\Http\Controllers\Settings\NotificationController;
 use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\SecurityController;
 use Illuminate\Auth\Middleware\RequirePassword;
 use Illuminate\Support\Facades\Route;
+
+/*
+|--------------------------------------------------------------------------
+| User Account Settings & WebAuthn Passkey Discovery Routes
+|--------------------------------------------------------------------------
+|
+| Loaded by routes/web.php. Separates basic profile/billing/notification
+| preferences from verified security actions (password, 2FA, passkeys).
+|
+*/
 
 Route::middleware(['auth'])->group(function () {
     Route::redirect('settings', '/settings/profile');

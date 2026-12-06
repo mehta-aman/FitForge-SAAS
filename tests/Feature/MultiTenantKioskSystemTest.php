@@ -6,9 +6,11 @@ use App\Models\Attendance;
 use App\Models\Booking;
 use App\Models\Gym;
 use App\Models\Kiosk;
+use App\Models\KioskEvent;
 use App\Models\MemberProfile;
 use App\Models\Package;
 use App\Models\User;
+use App\Modules\Member\Services\MemberService;
 use App\Services\TenantContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -19,11 +21,17 @@ class MultiTenantKioskSystemTest extends TestCase
     use RefreshDatabase;
 
     protected Gym $gymA;
+
     protected Gym $gymB;
+
     protected User $ownerA;
+
     protected User $memberA;
+
     protected User $memberB;
+
     protected MemberProfile $profileA;
+
     protected MemberProfile $profileB;
 
     protected function setUp(): void
@@ -37,14 +45,14 @@ class MultiTenantKioskSystemTest extends TestCase
         // 1. Setup Owner A & Gym A (Titan Strength Lab)
         $this->ownerA = User::create([
             'name' => 'Titan Owner',
-            'email' => 'owner@titan-' . uniqid() . '.test',
+            'email' => 'owner@titan-'.uniqid().'.test',
             'password' => bcrypt('password123'),
             'role' => 'owner',
         ]);
 
         $this->gymA = Gym::create([
             'name' => 'Titan Strength Lab',
-            'slug' => 'titan-strength-' . uniqid(),
+            'slug' => 'titan-strength-'.uniqid(),
             'owner_id' => $this->ownerA->id,
             'brand_color' => '#f01824',
             'currency_symbol' => '₹',
@@ -60,14 +68,14 @@ class MultiTenantKioskSystemTest extends TestCase
         // 2. Setup Owner B & Gym B (Olympus Fitness Club)
         $ownerB = User::create([
             'name' => 'Olympus Owner',
-            'email' => 'owner@olympus-' . uniqid() . '.test',
+            'email' => 'owner@olympus-'.uniqid().'.test',
             'password' => bcrypt('password123'),
             'role' => 'owner',
         ]);
 
         $this->gymB = Gym::create([
             'name' => 'Olympus Fitness Club',
-            'slug' => 'olympus-fitness-' . uniqid(),
+            'slug' => 'olympus-fitness-'.uniqid(),
             'owner_id' => $ownerB->id,
             'brand_color' => '#3b82f6',
             'currency_symbol' => '$',
@@ -83,7 +91,7 @@ class MultiTenantKioskSystemTest extends TestCase
         // 3. Member A registered at Gym A
         $this->memberA = User::create([
             'name' => 'Athlete Alpha',
-            'email' => 'alpha@titan-' . uniqid() . '.test',
+            'email' => 'alpha@titan-'.uniqid().'.test',
             'password' => bcrypt('password123'),
             'role' => 'member',
             'gym_id' => $this->gymA->id,
@@ -107,7 +115,7 @@ class MultiTenantKioskSystemTest extends TestCase
         ]);
 
         Booking::withoutTenant()->create([
-            'booking_number' => 'BK-' . strtoupper(uniqid()),
+            'booking_number' => 'BK-'.strtoupper(uniqid()),
             'user_id' => $this->memberA->id,
             'package_id' => $packageA->id,
             'gym_id' => $this->gymA->id,
@@ -123,7 +131,7 @@ class MultiTenantKioskSystemTest extends TestCase
         // 4. Member B registered at Gym B
         $this->memberB = User::create([
             'name' => 'Athlete Beta',
-            'email' => 'beta@olympus-' . uniqid() . '.test',
+            'email' => 'beta@olympus-'.uniqid().'.test',
             'password' => bcrypt('password123'),
             'role' => 'member',
             'gym_id' => $this->gymB->id,
@@ -311,7 +319,7 @@ class MultiTenantKioskSystemTest extends TestCase
         for ($i = 0; $i < 5; $i++) {
             $u = User::create([
                 'name' => "Keypad Athlete {$i}",
-                'email' => "keypad-{$i}-" . uniqid() . '@titan.test',
+                'email' => "keypad-{$i}-".uniqid().'@titan.test',
                 'password' => bcrypt('password123'),
                 'role' => 'member',
                 'gym_id' => $this->gymA->id,
@@ -331,10 +339,10 @@ class MultiTenantKioskSystemTest extends TestCase
 
         // Check in via MemberService::registerMember as well (with active tenant context)
         app(TenantContext::class)->setTenant($this->gymA);
-        $memberService = app(\App\Modules\Member\Services\MemberService::class);
+        $memberService = app(MemberService::class);
         $registered = $memberService->registerMember($this->gymA, [
             'name' => 'Service Athlete',
-            'email' => 'service-' . uniqid() . '@titan.test',
+            'email' => 'service-'.uniqid().'@titan.test',
             'password' => 'password123',
         ], [], $this->ownerA);
 
@@ -393,5 +401,144 @@ class MultiTenantKioskSystemTest extends TestCase
             'id' => $attendance->id,
             'status' => 'completed',
         ]);
+    }
+
+    public function test_kiosk_display_renders_unique_gym_qr_token_and_scan_url(): void
+    {
+        $response = $this->get(route('kiosk.gym', ['gym_slug' => $this->gymA->slug]));
+        $response->assertStatus(200);
+
+        $this->gymA->refresh();
+        $this->assertNotEmpty($this->gymA->qr_token);
+
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('kiosk')
+            ->where('gym.qr_token', $this->gymA->qr_token)
+            ->where('kioskScanUrl', url("/kiosk/scan/{$this->gymA->qr_token}"))
+        );
+    }
+
+    public function test_member_can_open_kiosk_scan_page_and_check_in_via_gym_qr_notifying_kiosk_live_feed(): void
+    {
+        // Guest attempting to open scan page is redirected to login
+        $guestRes = $this->get(route('kiosk.scan', ['qr_token' => $this->gymA->qr_token]));
+        $guestRes->assertRedirect();
+
+        // Authenticated Gym A member opens the QR scan page
+        $scanPage = $this->actingAs($this->memberA)
+            ->get(route('kiosk.scan', ['qr_token' => $this->gymA->qr_token]));
+        $scanPage->assertStatus(200);
+        $scanPage->assertInertia(fn (Assert $page) => $page
+            ->component('kiosk-scan')
+            ->where('gym.id', $this->gymA->id)
+            ->where('gym.qr_token', $this->gymA->qr_token)
+            ->where('member.id', $this->memberA->id)
+        );
+
+        // Baseline live cursor before scan
+        $beforeLive = $this->getJson(route('api.kiosk.live', ['gym_slug' => $this->gymA->slug]));
+        $beforeLive->assertStatus(200);
+        $afterId = $beforeLive->json('latestEventId');
+
+        // Member scans full URL encoded in the Gym's Kiosk QR code
+        $scanRes = $this->actingAs($this->memberA)->postJson(route('api.kiosk.scan-gym-qr'), [
+            'qr_token' => url("/kiosk/scan/{$this->gymA->qr_token}"),
+        ]);
+
+        $scanRes->assertStatus(200)
+            ->assertJson([
+                'success' => true,
+                'action' => 'checked_in',
+                'member' => [
+                    'id' => $this->memberA->id,
+                    'code' => 'FF-71001',
+                ],
+            ]);
+
+        $this->assertDatabaseHas('attendances', [
+            'gym_id' => $this->gymA->id,
+            'user_id' => $this->memberA->id,
+            'method' => 'qr_scan',
+            'status' => 'active_on_floor',
+        ]);
+
+        // Kiosk polling endpoint immediately receives the real-time check-in event & updated counts
+        $liveRes = $this->getJson(route('api.kiosk.live', [
+            'gym_slug' => $this->gymA->slug,
+            'after_id' => $afterId,
+        ]));
+
+        $liveRes->assertStatus(200)
+            ->assertJsonPath('dailyStats.todayCheckIns', 1)
+            ->assertJsonPath('dailyStats.activeOnFloor', 1)
+            ->assertJsonPath('events.0.action', 'checked_in')
+            ->assertJsonPath('events.0.method', 'gym_qr_scan')
+            ->assertJsonPath('events.0.member.code', 'FF-71001');
+    }
+
+    public function test_member_scanning_another_gyms_qr_is_denied_and_logged_on_kiosk_live_feed(): void
+    {
+        $response = $this->actingAs($this->memberB)->postJson(route('api.kiosk.scan-gym-qr'), [
+            'qr_token' => $this->gymA->qr_token,
+        ]);
+
+        $response->assertStatus(403)
+            ->assertJson([
+                'success' => false,
+                'code' => 'CROSS_GYM_ACCESS_DENIED',
+            ]);
+
+        $this->assertDatabaseMissing('attendances', [
+            'gym_id' => $this->gymA->id,
+            'user_id' => $this->memberB->id,
+        ]);
+
+        $liveRes = $this->getJson(route('api.kiosk.live', [
+            'gym_slug' => $this->gymA->slug,
+            'after_id' => 0,
+        ]));
+
+        $liveRes->assertStatus(200)
+            ->assertJsonPath('events.0.action', 'error');
+    }
+
+    public function test_member_scanning_gym_qr_with_force_checkout_completes_session_and_notifies_kiosk(): void
+    {
+        Attendance::withoutTenant()->create([
+            'gym_id' => $this->gymA->id,
+            'user_id' => $this->memberA->id,
+            'check_in_time' => now()->subMinutes(1),
+            'method' => 'qr_scan',
+            'status' => 'active_on_floor',
+        ]);
+
+        $response = $this->actingAs($this->memberA)->postJson(route('api.kiosk.scan-gym-qr'), [
+            'qr_token' => $this->gymA->qr_token,
+            'force_checkout' => true,
+        ]);
+
+        $response->assertStatus(200)
+            ->assertJson([
+                'success' => true,
+                'action' => 'checked_out',
+                'member' => [
+                    'id' => $this->memberA->id,
+                    'code' => 'FF-71001',
+                ],
+            ]);
+
+        $this->assertDatabaseHas('attendances', [
+            'gym_id' => $this->gymA->id,
+            'user_id' => $this->memberA->id,
+            'status' => 'completed',
+        ]);
+
+        $this->assertTrue(
+            KioskEvent::withoutTenant()
+                ->where('gym_id', $this->gymA->id)
+                ->where('action', 'checked_out')
+                ->where('method', 'gym_qr_scan')
+                ->exists()
+        );
     }
 }

@@ -5,8 +5,11 @@ namespace App\Http\Controllers\Settings;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\ProfileDeleteRequest;
 use App\Http\Requests\Settings\ProfileUpdateRequest;
+use App\Models\Gym;
 use App\Models\MemberProfile;
+use App\Services\LoginGreetingService;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -92,9 +95,9 @@ class ProfileController extends Controller
         $lastName = $validated['last_name'] ?? null;
         $name = $validated['name'] ?? null;
 
-        if (!$name && $firstName) {
-            $name = trim($firstName . ' ' . ($lastName ?? ''));
-        } elseif ($name && !$firstName) {
+        if (! $name && $firstName) {
+            $name = trim($firstName.' '.($lastName ?? ''));
+        } elseif ($name && ! $firstName) {
             $parts = explode(' ', trim($name), 2);
             $firstName = $parts[0] ?? null;
             $lastName = $parts[1] ?? null;
@@ -105,7 +108,7 @@ class ProfileController extends Controller
             $file = $request->file('avatar');
             $path = $file->store('avatars', 'public');
             $user->avatar_url = Storage::url($path);
-        } elseif (!empty($validated['avatar_url'])) {
+        } elseif (! empty($validated['avatar_url'])) {
             $user->avatar_url = $validated['avatar_url'];
         }
 
@@ -125,19 +128,19 @@ class ProfileController extends Controller
 
         // Normalize unit preference
         $unitPref = 'metric';
-        if (!empty($validated['unit_preference'])) {
+        if (! empty($validated['unit_preference'])) {
             $unitPref = str_contains(strtolower($validated['unit_preference']), 'imperial') ? 'imperial' : 'metric';
         }
 
         // Sync athlete profile telemetry if member or valid gym context exists
-        $targetGymId = $user->memberProfile?->gym_id ?? ($user->gym_id ?? \App\Models\Gym::first()?->id);
+        $targetGymId = $user->memberProfile?->gym_id ?? ($user->gym_id ?? Gym::first()?->id);
         if ($targetGymId && ($user->memberProfile || in_array($user->role, ['member', 'athlete'], true))) {
             $user->memberProfile()->updateOrCreate(
                 ['user_id' => $user->id],
                 [
                     'gym_id' => $targetGymId,
                     'member_code' => $user->memberProfile?->member_code ?: MemberProfile::generateUniqueMemberCode($targetGymId),
-                    'qr_checkin_token' => $user->memberProfile?->qr_checkin_token ?? ('QR-' . strtoupper(Str::random(12))),
+                    'qr_checkin_token' => $user->memberProfile?->qr_checkin_token ?? ('QR-'.strtoupper(Str::random(12))),
                     'first_name' => $firstName,
                     'last_name' => $lastName,
                     'emergency_contact_name' => $validated['emergency_contact_name'] ?? null,
@@ -184,6 +187,43 @@ class ProfileController extends Controller
         }
 
         return to_route('profile.edit');
+    }
+
+    /**
+     * Quick-save the authenticated user's birthday on users.birthdate (and sync MemberProfile).
+     */
+    public function updateBirthdate(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+        $validated = $request->validate([
+            'birthdate' => ['required', 'date', 'before:today'],
+        ]);
+
+        $user->update([
+            'birthdate' => $validated['birthdate'],
+        ]);
+
+        MemberProfile::withoutTenant()
+            ->where('user_id', $user->id)
+            ->update(['date_of_birth' => $validated['birthdate']]);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Birthdate saved successfully.')]);
+
+        return redirect()->back()->with('status', 'birthdate-updated');
+    }
+
+    /**
+     * Dismiss the pending sign-in welcome/daily briefing window for the current session.
+     */
+    public function dismissGreeting(Request $request): RedirectResponse|JsonResponse
+    {
+        app(LoginGreetingService::class)->dismissPendingGreeting();
+
+        if ($request->wantsJson() || $request->expectsJson()) {
+            return response()->json(['success' => true]);
+        }
+
+        return redirect()->back();
     }
 
     /**

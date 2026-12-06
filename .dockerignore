@@ -15,7 +15,6 @@ storage/framework/views/*
 storage/phase0_*
 bootstrap/ssr
 tests
-design-screenshots
 docs
 *.md
 .DS_Store

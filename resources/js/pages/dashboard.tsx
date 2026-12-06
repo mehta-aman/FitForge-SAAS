@@ -37,7 +37,12 @@ export default function Dashboard() {
         );
     }
 
-    if (role === 'manager' || role === 'gym_manager' || role === 'staff') {
+    if (
+        role === 'manager' ||
+        role === 'gym_manager' ||
+        role === 'staff' ||
+        role === 'floor_staff'
+    ) {
         return (
             <AppLayout>
                 <ManagerWorkspace />

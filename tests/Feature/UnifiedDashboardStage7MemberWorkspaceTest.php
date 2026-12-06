@@ -16,7 +16,9 @@ class UnifiedDashboardStage7MemberWorkspaceTest extends TestCase
     use RefreshDatabase;
 
     private User $ownerA;
+
     private User $memberA;
+
     private Gym $gymA;
 
     protected function setUp(): void
@@ -128,7 +130,7 @@ class UnifiedDashboardStage7MemberWorkspaceTest extends TestCase
         $path = resource_path('js/pages/workspaces/member/member-overview.tsx');
         $content = File::get($path);
 
-        $this->assertStringContainsString('FitForge Athlete Home', $content);
+        $this->assertStringContainsString('Start Workout Tracking', $content);
         $this->assertStringContainsString('CameraQrScannerModal', $content);
     }
 
